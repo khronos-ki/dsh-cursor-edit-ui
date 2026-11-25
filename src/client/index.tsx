@@ -6,6 +6,10 @@ import { MonacoRuntime, monacoLocaleFor } from './editor/runtime.ts'
 import { readText, writeText } from './editor/source.ts'
 import { en, LOCALE_NAMESPACE, zh } from './locales.ts'
 import { installOverlayVars } from './overlay-vars.ts'
+import { LayoutStore } from './shell/layout.ts'
+import { createModeBar } from './shell/ModeBar.tsx'
+import { installShellStyles } from './shell/styles.ts'
+import { createWorkbench } from './shell/Workbench.tsx'
 import { installStyles } from './styles.ts'
 import type { PlatformContext } from './types.ts'
 
@@ -42,6 +46,17 @@ export function apply(ctx: Context): void {
   platform.effect(installStyles, 'dsh-cursor-edit-ui: styles')
   platform.effect(installOverlayVars, 'dsh-cursor-edit-ui: overlay vars')
   platform.effect(() => platform.locale.register(LOCALE_NAMESPACE, { zh, en }), 'dsh-cursor-edit-ui: dictionaries')
+
+  const layout = new LayoutStore()
+  platform.effect(installShellStyles, 'dsh-cursor-edit-ui: shell styles')
+  platform.effect(() => platform.slots.inject('shell.overlay', () => platform.slots.register(
+    { name: 'shell.overlay', id: 'creator-ui-mode-bar', order: 5, label: t('creator.bar') },
+    createModeBar(layout, t),
+  )), 'dsh-cursor-edit-ui: mode bar')
+  platform.effect(() => platform.slots.inject('shell.overlay', () => platform.slots.register(
+    { name: 'shell.overlay', id: 'creator-ui-workbench', order: 10, label: 'creator UI' },
+    createWorkbench(layout, t, { editor: null, explorer: () => null, onSession: () => {} }),
+  )), 'dsh-cursor-edit-ui: workbench')
 
   platform.effect(() => platform.documentPreviews.register({
     id: VIEWER_ID,

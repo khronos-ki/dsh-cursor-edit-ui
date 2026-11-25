@@ -26,7 +26,14 @@ export interface ThemeService {
 }
 
 export interface SlotService {
-  register(definition: { readonly name: string; readonly key?: string; readonly locale?: string }, component: unknown): Disposable
+  register(definition: {
+    readonly name: string
+    readonly key?: string
+    readonly id?: string
+    readonly order?: number
+    readonly label?: string
+    readonly locale?: string
+  }, component: unknown): Disposable
   inject(slot: string, callback: () => Disposable): Disposable
 }
 
@@ -59,11 +66,6 @@ export interface ConnectionService {
     /** 协议失败经 `ok: false` 返回，只有传输层失败才 reject。 */
     call(route: '/api', endpoint: string, payload: { readonly args: unknown }, signal?: AbortSignal): Promise<RemoteResult<unknown>>
   }
-}
-
-export interface ObservableSnapshot<Value> {
-  getSnapshot(): Value
-  subscribe(listener: () => void): Disposable
 }
 
 export interface PlatformContext {
@@ -115,3 +117,12 @@ export interface DocumentBodyProps {
 }
 
 export type DocumentBody = (props: DocumentBodyProps) => ReactNode
+
+export interface SessionsSnapshot {
+  readonly current: string | undefined
+}
+
+/** `shell.overlay` 插槽交给组件的属性；`dsh-code-ui` 用 `useSessions(s => s.current)` 取当前会话。 */
+export interface ShellOverlayProps {
+  readonly useSessions?: <T>(select: (snapshot: SessionsSnapshot) => T) => T
+}

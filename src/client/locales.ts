@@ -17,6 +17,12 @@ export const zh: Record<string, string> = {
   'error.notText': '这不是 UTF-8 文本文件，无法编辑。',
   'error.saveFailed': '保存失败：{message}',
   'error.sandbox': '保存失败：只能保存当前会话工作目录里的文件。',
+  'creator.mode.creator': 'creator UI',
+  'creator.mode.dsh': 'dsh UI',
+  'creator.bar': '界面模式',
+  'creator.grip': '拖动调整工作台宽度',
+  'creator.divider': '拖动调整两栏比例',
+  'creator.noSession': '没有当前会话',
 }
 
 export const en: Record<string, string> = {
@@ -36,4 +42,10 @@ export const en: Record<string, string> = {
   'error.notText': 'This is not a UTF-8 text file and cannot be edited.',
   'error.saveFailed': 'Save failed: {message}',
   'error.sandbox': 'Save failed: only files inside the session working directory can be saved.',
+  'creator.mode.creator': 'creator UI',
+  'creator.mode.dsh': 'dsh UI',
+  'creator.bar': 'Interface',
+  'creator.grip': 'Drag to resize the workbench',
+  'creator.divider': 'Drag to resize the panes',
+  'creator.noSession': 'No current session',
 }

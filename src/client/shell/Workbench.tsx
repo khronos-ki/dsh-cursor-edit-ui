@@ -1,0 +1,54 @@
+import { useEffect, useRef, useSyncExternalStore } from 'react'
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import type { ShellOverlayProps, Translate } from '../types.ts'
+import { splitFromDrag, trackPointer, widthFromDrag } from './drag.ts'
+import { applyHostLayout } from './host-dom.ts'
+import { clampWidth, type LayoutStore } from './layout.ts'
+
+export interface WorkbenchParts {
+  readonly editor: ReactNode
+  readonly explorer: (sessionId: string | undefined) => ReactNode
+  readonly onSession: (sessionId: string | undefined) => void
+}
+
+export function createWorkbench(store: LayoutStore, t: Translate, parts: WorkbenchParts): (props: ShellOverlayProps) => ReactNode {
+  return function CreatorWorkbench(props: ShellOverlayProps): ReactNode {
+    const layout = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+    const sessionId = props.useSessions?.(snapshot => snapshot.current)
+    const rootRef = useRef<HTMLDivElement | null>(null)
+    const width = clampWidth(layout.width, window.innerWidth)
+
+    useEffect(() => { parts.onSession(sessionId) }, [sessionId])
+
+    // 只跟着我们自己的状态写一次 dsh DOM；卸载（停用插件）时还原。
+    useEffect(() => applyHostLayout(document, layout.mode, width), [layout.mode, width])
+
+    if (layout.mode !== 'creator') return null
+
+    const startResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+      const startX = event.clientX
+      trackPointer(event, (x) => {
+        store.setWidth(clampWidth(widthFromDrag(width, startX, x), window.innerWidth), false)
+      }, (x) => {
+        store.setWidth(clampWidth(widthFromDrag(width, startX, x), window.innerWidth))
+      })
+    }
+
+    const startSplit = (event: ReactPointerEvent<HTMLDivElement>): void => {
+      const box = rootRef.current?.getBoundingClientRect()
+      if (box === undefined) return
+      trackPointer(event, (x) => { store.setSplit(splitFromDrag(x - box.left, box.width), false) },
+        (x) => { store.setSplit(splitFromDrag(x - box.left, box.width)) })
+    }
+
+    const style = { '--cui-left': `${String(layout.split)}fr`, '--cui-right': `${String(1 - layout.split)}fr` } as CSSProperties
+    return (
+      <div className="cui-workbench" ref={rootRef} style={style}>
+        <div className="cui-grip" title={t('creator.grip')} onPointerDown={startResize} />
+        <section className="cui-pane cui-editor">{parts.editor}</section>
+        <div className="cui-divider" title={t('creator.divider')} onPointerDown={startSplit} />
+        <section className="cui-pane cui-explorer">{parts.explorer(sessionId)}</section>
+      </div>
+    )
+  }
+}
