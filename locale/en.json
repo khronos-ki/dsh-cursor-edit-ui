@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "dsh-cursor-edit-ui",
+    "description": "Open and edit any text file in the right sidebar, quote a selection into the chat, and accept or reject the agent's changes block by block. Saving is version-guarded and asks before overwriting changes made on disk."
+  }
+}

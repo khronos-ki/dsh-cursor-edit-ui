@@ -1,0 +1,176 @@
+import type * as Monaco from 'monaco-editor'
+import type { MonacoApi } from './runtime.ts'
+
+export interface Conflict {
+  /** `stale`：保存时发现磁盘已变；`external`：有未保存修改时平台通知磁盘已变。 */
+  readonly kind: 'stale' | 'external'
+  readonly currentVersion: string | undefined
+}
+
+export interface DocumentState {
+  readonly sessionId: string
+  readonly path: string
+  readonly phase: 'idle' | 'loading' | 'ready' | 'failed'
+  /** 编辑器「已保存」基线对应的磁盘版本。 */
+  readonly version: string | undefined
+  readonly dirty: boolean
+  readonly saving: boolean
+  readonly conflict: Conflict | undefined
+  readonly message: string | undefined
+}
+
+interface Entry {
+  state: DocumentState
+  model: Monaco.editor.ITextModel | undefined
+  savedAlternativeVersionId: number
+  /** 已处理过的平台内容代数；-1 表示还没读过。 */
+  loadedRevision: number
+  viewState: Monaco.editor.ICodeEditorViewState | null
+}
+
+function languageFor(api: MonacoApi, path: string): string {
+  const name = path.replaceAll('\\', '/').split('/').pop()?.toLowerCase() ?? ''
+  for (const language of api.languages.getLanguages()) {
+    if (language.filenames?.some(filename => filename.toLowerCase() === name)) return language.id
+    if (language.extensions?.some(extension => name.endsWith(extension.toLowerCase()))) return language.id
+  }
+  return 'plaintext'
+}
+
+/**
+ * 按标签页 id 保存文档状态与 Monaco model。
+ *
+ * 正文组件切走（换标签、切到 Markdown 预览）会卸载，model 留在这里，
+ * 撤销历史、光标与滚动位置因此保留；标签页关闭时才释放。
+ */
+export class Documents {
+  readonly #entries = new Map<string, Entry>()
+  readonly #listeners = new Set<() => void>()
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener)
+    return () => { this.#listeners.delete(listener) }
+  }
+
+  state(tabId: string): DocumentState | undefined {
+    return this.#entries.get(tabId)?.state
+  }
+
+  model(tabId: string): Monaco.editor.ITextModel | undefined {
+    return this.#entries.get(tabId)?.model
+  }
+
+  loadedRevision(tabId: string): number {
+    return this.#entries.get(tabId)?.loadedRevision ?? -1
+  }
+
+  ensure(tabId: string, sessionId: string, path: string): DocumentState {
+    const existing = this.#entries.get(tabId)
+    if (existing !== undefined) return existing.state
+    const state: DocumentState = {
+      sessionId, path, phase: 'idle', version: undefined, dirty: false, saving: false, conflict: undefined, message: undefined,
+    }
+    this.#entries.set(tabId, { state, model: undefined, savedAlternativeVersionId: 0, loadedRevision: -1, viewState: null })
+    this.#emit()
+    return state
+  }
+
+  update(tabId: string, patch: Partial<DocumentState>): void {
+    const entry = this.#entries.get(tabId)
+    if (entry === undefined) return
+    entry.state = { ...entry.state, ...patch }
+    this.#emit()
+  }
+
+  beginLoad(tabId: string): void {
+    const entry = this.#entries.get(tabId)
+    if (entry === undefined || entry.model !== undefined) return
+    this.update(tabId, { phase: 'loading', message: undefined })
+  }
+
+  loadFailed(tabId: string, revision: number, message: string): void {
+    const entry = this.#entries.get(tabId)
+    if (entry === undefined) return
+    entry.loadedRevision = revision
+    this.update(tabId, entry.model === undefined ? { phase: 'failed', message } : { message })
+  }
+
+  /** 平台要求重读、但本地有未保存修改：不覆盖，只记下冲突。 */
+  deferExternal(tabId: string, revision: number, currentVersion: string | undefined): void {
+    const entry = this.#entries.get(tabId)
+    if (entry === undefined) return
+    entry.loadedRevision = revision
+    this.update(tabId, { conflict: { kind: 'external', currentVersion } })
+  }
+
+  /** 首次读入建 model；之后的磁盘内容以一次编辑替换进去，用户可以撤销回自己的版本。 */
+  applyDiskText(tabId: string, api: MonacoApi, text: string, version: string, revision: number): void {
+    const entry = this.#entries.get(tabId)
+    if (entry === undefined) return
+    entry.loadedRevision = revision
+    if (entry.model === undefined) {
+      const uri = api.Uri.from({ scheme: 'dsh-cursor-edit-ui', path: `/${encodeURIComponent(tabId)}` })
+      const model = api.editor.createModel(text, languageFor(api, entry.state.path), uri)
+      model.onDidChangeContent(() => { this.#refreshDirty(tabId) })
+      entry.model = model
+    } else if (entry.model.getValue() !== text) {
+      entry.model.pushEditOperations([], [{ range: entry.model.getFullModelRange(), text }], () => null)
+    }
+    entry.savedAlternativeVersionId = entry.model.getAlternativeVersionId()
+    this.update(tabId, { phase: 'ready', version, dirty: false, conflict: undefined, message: undefined })
+  }
+
+  /** `alternativeVersionId` 取自发出保存请求的那一刻：保存期间继续打的字仍算未保存。 */
+  markSaved(tabId: string, version: string, alternativeVersionId: number): void {
+    const entry = this.#entries.get(tabId)
+    if (entry?.model === undefined) return
+    entry.savedAlternativeVersionId = alternativeVersionId
+    this.update(tabId, {
+      version,
+      saving: false,
+      conflict: undefined,
+      message: undefined,
+      dirty: entry.model.getAlternativeVersionId() !== alternativeVersionId,
+    })
+  }
+
+  /** 放弃本地修改：下一次平台重读会直接覆盖 model。 */
+  discardLocal(tabId: string): void {
+    const entry = this.#entries.get(tabId)
+    if (entry === undefined) return
+    entry.loadedRevision = -1
+    this.update(tabId, { dirty: false, conflict: undefined, message: undefined })
+  }
+
+  saveViewState(tabId: string, viewState: Monaco.editor.ICodeEditorViewState | null): void {
+    const entry = this.#entries.get(tabId)
+    if (entry !== undefined) entry.viewState = viewState
+  }
+
+  viewState(tabId: string): Monaco.editor.ICodeEditorViewState | null {
+    return this.#entries.get(tabId)?.viewState ?? null
+  }
+
+  dispose(tabId: string): void {
+    const entry = this.#entries.get(tabId)
+    if (entry === undefined) return
+    this.#entries.delete(tabId)
+    entry.model?.dispose()
+    this.#emit()
+  }
+
+  disposeAll(): void {
+    for (const tabId of [...this.#entries.keys()]) this.dispose(tabId)
+  }
+
+  #refreshDirty(tabId: string): void {
+    const entry = this.#entries.get(tabId)
+    if (entry?.model === undefined) return
+    const dirty = entry.model.getAlternativeVersionId() !== entry.savedAlternativeVersionId
+    if (dirty !== entry.state.dirty) this.update(tabId, { dirty })
+  }
+
+  #emit(): void {
+    for (const listener of this.#listeners) listener()
+  }
+}
