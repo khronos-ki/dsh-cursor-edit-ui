@@ -66,47 +66,11 @@ export interface ObservableSnapshot<Value> {
   subscribe(listener: () => void): Disposable
 }
 
-/** `ctx.sidebarRight` 打开 / 分栏时用到的落位。 */
-export interface SidebarRightPlacement {
-  readonly paneId?: string
-  readonly preferNewPane?: boolean
-  readonly replaceTab?: string
-  readonly revealIfOpened?: boolean
-  readonly destination?: 'sidebar' | 'float'
-  readonly params?: unknown
-}
-
-export interface SidebarRightTarget {
-  readonly paneId: string
-  readonly tabId?: string
-}
-
-export interface SidebarRightTabRef {
-  readonly id: string
-  readonly kind: string
-}
-
-export interface SidebarRightService {
-  readonly mounted: ObservableSnapshot<string | undefined>
-  openTab(kind: string, options?: SidebarRightPlacement): void
-  openResource(address: string, options?: SidebarRightPlacement): void
-  /** 分栏失败（已两栏或宽度不够）时返回 `undefined`。 */
-  split(paneId?: string): string | undefined
-  commandTarget?(element?: Element | null): SidebarRightTarget | undefined
-  /** Tab 自己的打开走这条，不经过 `openTab` / `openResource`。 */
-  openTabIn?(sessionId: string, kind: string, options?: SidebarRightPlacement): void
-  openResourceIn?(sessionId: string, address: string, options?: SidebarRightPlacement): void
-  closeIn?(sessionId: string, tabId: string): void
-  /** 该会话已打开的 tab；分栏后用来认出新栏种下的引导页。 */
-  tabsIn?(sessionId: string): readonly SidebarRightTabRef[]
-}
-
 export interface PlatformContext {
   readonly slots: SlotService
   readonly locale: LocaleService
   readonly theme: ThemeService
   readonly documentPreviews: DocumentPreviews
-  readonly sidebarRight: SidebarRightService
   readonly remote: { readonly workspaceFiles: WorkspaceFilesRemote }
   readonly connection: ConnectionService
   readonly logger: PlatformLogger

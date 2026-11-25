@@ -6,13 +6,12 @@ import { MonacoRuntime, monacoLocaleFor } from './editor/runtime.ts'
 import { readText, writeText } from './editor/source.ts'
 import { en, LOCALE_NAMESPACE, zh } from './locales.ts'
 import { installOverlayVars } from './overlay-vars.ts'
-import { installPaneLayout, installPaneWidths } from './panes.ts'
 import { installStyles } from './styles.ts'
 import type { PlatformContext } from './types.ts'
 
 export const name = PLUGIN_NAME
 
-export const inject = ['slots', 'locale', 'theme', 'documentPreviews', 'sidebarRight', 'remote', 'remote.workspaceFiles', 'connection']
+export const inject = ['slots', 'locale', 'theme', 'documentPreviews', 'remote', 'remote.workspaceFiles', 'connection']
 
 /** 文档预览注册表里的实现 id，也是 `sidebar.right.tab.document` 插槽的键。 */
 const VIEWER_ID = `${PLUGIN_NAME}/editor`
@@ -42,8 +41,6 @@ export function apply(ctx: Context): void {
 
   platform.effect(installStyles, 'dsh-cursor-edit-ui: styles')
   platform.effect(installOverlayVars, 'dsh-cursor-edit-ui: overlay vars')
-  platform.effect(() => installPaneLayout(platform.sidebarRight), 'dsh-cursor-edit-ui: pane layout')
-  platform.effect(() => installPaneWidths(), 'dsh-cursor-edit-ui: pane widths')
   platform.effect(() => platform.locale.register(LOCALE_NAMESPACE, { zh, en }), 'dsh-cursor-edit-ui: dictionaries')
 
   platform.effect(() => platform.documentPreviews.register({
