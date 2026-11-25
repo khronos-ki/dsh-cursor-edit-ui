@@ -73,7 +73,17 @@ export interface WorkspaceFilesRemote {
   ): Promise<RemoteResult<{ readonly absolutePath: string; readonly version: string; readonly data: Uint8Array }>>
   /** dsh 自带文件树用绝对路径逐层调用（根为会话 `cwd`）。 */
   list(sessionId: string, path: string, signal?: AbortSignal): Promise<RemoteResult<WorkspaceDirectoryListing>>
+  /** 先来一帧 `ready`（监听已生效），之后每次失效一帧，带当时的版本；中止 `signal` 即退订。 */
+  changes(sessionId: string, path: string, signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame>
 }
+
+export type WorkspaceFileChange =
+  | { readonly absolutePath: string; readonly version: string }
+  | { readonly absolutePath: string; readonly absent: true }
+
+export type WorkspaceFileWatchFrame =
+  | { readonly kind: 'ready' }
+  | { readonly kind: 'change'; readonly change: WorkspaceFileChange }
 
 export interface ConnectionService {
   readonly rpc: {

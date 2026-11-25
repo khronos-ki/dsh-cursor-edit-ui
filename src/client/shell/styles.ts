@@ -69,8 +69,39 @@ html[data-creator-ui="on"] [data-slot=root] [style*="grid-template-columns"][sty
 }
 .cui-tab[data-active="true"] { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); }
 .cui-tab-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.cui-tab-close { border: none; background: transparent; color: inherit; cursor: pointer; padding: 0 2px; }
+.cui-tab-close { border: none; background: transparent; color: inherit; cursor: pointer; padding: 0 2px; width: 16px; }
+.cui-tab-close[data-dirty="false"] .cui-tab-dot,
+.cui-tab-close[data-dirty="true"] .cui-tab-x,
+.cui-tab-close[data-dirty="true"]:hover .cui-tab-dot { display: none; }
+.cui-tab-close[data-dirty="true"]:hover .cui-tab-x { display: inline; }
+.cui-editor { position: relative; }
 .cui-editor-host { flex: 1 1 auto; min-height: 0; }
+.cui-dialog-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 64px;
+  background: var(--dsw-alias-bg-mask-1);
+}
+.cui-close-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: min(360px, calc(100% - 32px));
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-3);
+  box-shadow: 0 4px 16px var(--dsw-alias-bg-mask-1);
+}
+.cui-dialog-text { color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
+.cui-dialog-error { font-size: 12px; color: var(--dsw-alias-state-error-primary); }
+.cui-dialog-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.cui-dialog-actions .dce-action { background: var(--dsw-alias-bg-layer-1); }
+.cui-dialog-actions .dce-action:hover:not(:disabled) { background: var(--dsw-alias-bg-mask-1); }
+.cui-dialog-actions .dce-action:disabled { cursor: default; opacity: 0.6; }
 .cui-notice { padding: 6px 12px; font-size: 12px; color: var(--dsw-alias-state-error-primary); background: var(--dsw-alias-bg-layer-2); }
 .cui-tree { flex: 1 1 auto; overflow: auto; padding: 4px 0; }
 .cui-row {

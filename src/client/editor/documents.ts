@@ -1,5 +1,6 @@
 import type * as Monaco from 'monaco-editor'
 import type { MonacoApi } from './runtime.ts'
+import { minimalEdit } from './text-diff.ts'
 
 export interface Conflict {
   /** `stale`：保存时发现磁盘已变；`external`：有未保存修改时平台通知磁盘已变。 */
@@ -103,7 +104,7 @@ export class Documents {
     this.update(tabId, { conflict: { kind: 'external', currentVersion } })
   }
 
-  /** 首次读入建 model；之后的磁盘内容以一次编辑替换进去，用户可以撤销回自己的版本。 */
+  /** 首次读入建 model；之后只把变了的一段以一次编辑替换进去，用户可以撤销回自己的版本。 */
   applyDiskText(tabId: string, api: MonacoApi, text: string, version: string, revision: number): void {
     const entry = this.#entries.get(tabId)
     if (entry === undefined) return
@@ -113,8 +114,15 @@ export class Documents {
       const model = api.editor.createModel(text, languageFor(api, entry.state.path), uri)
       model.onDidChangeContent(() => { this.#refreshDirty(tabId) })
       entry.model = model
-    } else if (entry.model.getValue() !== text) {
-      entry.model.pushEditOperations([], [{ range: entry.model.getFullModelRange(), text }], () => null)
+    } else {
+      const model = entry.model
+      const edit = minimalEdit(model.getValue(), text)
+      if (edit !== undefined) {
+        const start = model.getPositionAt(edit.start)
+        const end = model.getPositionAt(edit.end)
+        const range = { startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column }
+        model.pushEditOperations([], [{ range, text: edit.text }], () => null)
+      }
     }
     entry.savedAlternativeVersionId = entry.model.getAlternativeVersionId()
     this.update(tabId, { phase: 'ready', version, dirty: false, conflict: undefined, message: undefined })

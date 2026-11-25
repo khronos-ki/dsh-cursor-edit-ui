@@ -2,6 +2,8 @@ import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import type * as Monaco from 'monaco-editor'
 import type { Translate } from '../types.ts'
+import type { CloseGuard } from '../shell/close-guard.ts'
+import { CloseDialog } from '../shell/CloseDialog.tsx'
 import type { WorkbenchTabs } from '../shell/tabs.ts'
 import type { MonacoRuntime } from './runtime.ts'
 import { saveDocument, type SaveDeps } from './save.ts'
@@ -9,6 +11,8 @@ import { saveDocument, type SaveDeps } from './save.ts'
 export interface WorkbenchEditorDeps extends SaveDeps {
   readonly runtime: MonacoRuntime
   readonly tabs: WorkbenchTabs
+  /** 点标签 ×：有未保存修改时先问。 */
+  readonly guard: CloseGuard
   readonly t: Translate
   /** 必须在 `editor.create` 之前定好主题，否则 Monaco 创建中途抛错。 */
   readonly themeId: () => string
@@ -88,10 +92,9 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
       shownRef.current = active
     }, [active, model, api])
 
-    const closeTab = (key: string): void => {
-      tabs.close(key)
-      documents.dispose(key)
-    }
+    // 非当前标签的未保存状态也会变（外部改动、对话框里保存），按集合订阅才能及时重画圆点。
+    const readDirty = (): string => snap.tabs.filter(tab => documents.state(tab.key)?.dirty === true).map(tab => tab.key).join('\n')
+    const dirtyKeys = new Set(useSyncExternalStore(documents.subscribe, readDirty, readDirty).split('\n'))
 
     const reload = (): void => {
       if (active === undefined || state === undefined) return
@@ -100,19 +103,21 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
     }
 
     const notice = snap.error ?? state?.message
+    const conflict = state?.conflict
     return (
       <>
         {snap.tabs.length === 0 ? null : (
           <div className="cui-tabs" role="tablist">
             {snap.tabs.map((tab) => {
-              const dirty = documents.state(tab.key)?.dirty === true
+              const dirty = dirtyKeys.has(tab.key)
               return (
                 <div key={tab.key} className="cui-tab" role="tab" data-active={tab.key === active ? 'true' : 'false'}
                   aria-selected={tab.key === active} title={tab.path} onClick={() => { tabs.activate(tab.key) }}>
                   <span className="cui-tab-title">{tab.title}</span>
-                  <button type="button" className="cui-tab-close" aria-label={t('tabs.close')}
-                    onClick={(event) => { event.stopPropagation(); closeTab(tab.key) }}>
-                    {dirty ? '●' : '×'}
+                  <button type="button" className="cui-tab-close" data-dirty={dirty ? 'true' : 'false'} aria-label={t('tabs.close')}
+                    onClick={(event) => { event.stopPropagation(); deps.guard.request(tab.key) }}>
+                    <span className="cui-tab-dot">●</span>
+                    <span className="cui-tab-x">×</span>
                   </button>
                 </div>
               )
@@ -120,20 +125,28 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
           </div>
         )}
         {notice === undefined ? null : <div className="cui-notice">{notice}</div>}
-        {state?.conflict === undefined ? null : (
-          <div className="dce-notice" data-tone="warn">
-            <span>{t(state.conflict.kind === 'stale' ? 'conflict.stale' : 'conflict.external')}</span>
-            <button type="button" className="dce-action" onClick={reload}>{t('conflict.reload')}</button>
-            <button type="button" className="dce-action"
-              onClick={() => { if (active !== undefined) void saveDocument(deps, active, true) }}>
-              {t('conflict.overwrite')}
-            </button>
+        {conflict === undefined ? null : (
+          <div className="dce-notice cui-conflict" data-tone="warn" data-kind={conflict.kind}>
+            <span>{t(conflict.kind === 'stale' ? 'conflict.stale' : 'conflict.external')}</span>
+            <button type="button" className="dce-action cui-conflict-reload" onClick={reload}>{t('conflict.reload')}</button>
+            {conflict.kind === 'stale' ? (
+              <button type="button" className="dce-action cui-conflict-overwrite"
+                onClick={() => { if (active !== undefined) void saveDocument(deps, active, true) }}>
+                {t('conflict.overwrite')}
+              </button>
+            ) : (
+              <button type="button" className="dce-action cui-conflict-keep"
+                onClick={() => { if (active !== undefined) documents.update(active, { conflict: undefined }) }}>
+                {t('conflict.keepMine')}
+              </button>
+            )}
           </div>
         )}
         <div className="cui-editor-host" ref={hostRef} style={{ visibility: active === undefined ? 'hidden' : 'visible' }} />
         {runtimeState.status === 'failed'
           ? <div className="cui-notice">{t('error.editorUnavailable', { message: runtimeState.message })}</div>
           : null}
+        <CloseDialog guard={deps.guard} t={t} title={key => snap.tabs.find(tab => tab.key === key)?.title} />
       </>
     )
   }

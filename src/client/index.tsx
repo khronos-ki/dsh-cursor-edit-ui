@@ -1,13 +1,16 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { ASSET_PREFIX, PLUGIN_NAME } from '../shared/protocol.ts'
 import { Documents } from './editor/documents.ts'
+import { ExternalWatch } from './editor/external-watch.ts'
 import { createForwardBody } from './editor/forward.tsx'
+import { saveDocument, type SaveDeps } from './editor/save.ts'
 import { createFileTree } from './explorer/FileTree.tsx'
 import { MonacoRuntime, monacoLocaleFor } from './editor/runtime.ts'
 import { readText, writeText, type ReadOutcome } from './editor/source.ts'
 import { createWorkbenchEditor } from './editor/WorkbenchEditor.tsx'
 import { en, LOCALE_NAMESPACE, zh } from './locales.ts'
 import { installOverlayVars } from './overlay-vars.ts'
+import { CloseGuard } from './shell/close-guard.ts'
 import { LayoutStore, whileCreator } from './shell/layout.ts'
 import { CurrentSession } from './shell/current-session.ts'
 import { createModeBar } from './shell/ModeBar.tsx'
@@ -55,11 +58,21 @@ export function apply(ctx: Context): void {
   const read = (sessionId: string, path: string, signal: AbortSignal): Promise<ReadOutcome> =>
     readText(platform.remote.workspaceFiles, t, sessionId, path, signal)
   const openFile = createOpenFile({ load: () => runtime.load(), read, documents, tabs })
+  const saveDeps: SaveDeps = { documents, logger: platform.logger, write: request => writeText(platform.connection, t, request) }
+  const guard = new CloseGuard({ save: key => saveDocument(saveDeps, key, false), documents, tabs })
   const Editor = createWorkbenchEditor({
-    documents, runtime, tabs, t, themeId, wrap: true, logger: platform.logger,
-    write: request => writeText(platform.connection, t, request),
+    ...saveDeps, runtime, tabs, guard, t, themeId, wrap: true,
     reopen: (sessionId, path) => { void openFile(sessionId, path) },
   })
+  platform.effect(() => {
+    const watch = new ExternalWatch({
+      changes: (sessionId, path, signal) => platform.remote.workspaceFiles.changes(sessionId, path, signal),
+      read, load: () => runtime.load(), documents, logger: platform.logger,
+    })
+    watch.sync(tabs.getSnapshot().tabs)
+    const stop = tabs.subscribe(() => { watch.sync(tabs.getSnapshot().tabs) })
+    return () => { stop(); watch.dispose() }
+  }, 'dsh-cursor-edit-ui: external changes of open tabs')
   const FileTree = createFileTree({
     files: platform.remote.workspaceFiles,
     t,
@@ -76,7 +89,7 @@ export function apply(ctx: Context): void {
       session,
       editor: <Editor />,
       explorer: (sessionId, root) => <FileTree sessionId={sessionId} root={root} />,
-      onSession: (sessionId) => { tabs.setSession(sessionId) },
+      onSession: (sessionId) => { guard.dismiss(); tabs.setSession(sessionId) },
     }),
   )), 'dsh-cursor-edit-ui: workbench')
   platform.effect(() => platform.slots.inject('conversation.input.overlay', () => platform.slots.register(
