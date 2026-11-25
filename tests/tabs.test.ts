@@ -51,3 +51,46 @@ test('Windows 反斜杠路径也取出文件名', () => {
   tabs.open('s1', 'E:\\book\\ch-01.md')
   assert.equal(tabs.getSnapshot().tabs[0]?.title, 'ch-01.md')
 })
+
+const viewOf = (tabs: WorkbenchTabs, key: string): string | undefined => tabs.getSnapshot().tabs.find(t => t.key === key)?.view
+
+test('新标签默认是编辑视图；视图按标签记，切走再切回不变', () => {
+  const tabs = new WorkbenchTabs()
+  tabs.setSession('s1')
+  const a = tabs.open('s1', '/a.md')
+  const b = tabs.open('s1', '/b.md')
+  assert.equal(viewOf(tabs, a), 'edit')
+  tabs.setView(a, 'preview')
+  tabs.activate(b)
+  tabs.activate(a)
+  assert.equal(viewOf(tabs, a), 'preview')
+  assert.equal(viewOf(tabs, b), 'edit')
+})
+
+test('同一文件再次打开保持原视图；关掉后重开回到编辑', () => {
+  const tabs = new WorkbenchTabs()
+  tabs.setSession('s1')
+  const a = tabs.open('s1', '/a.md')
+  tabs.setView(a, 'preview')
+  tabs.open('s1', '/a.md')
+  assert.equal(viewOf(tabs, a), 'preview')
+  tabs.close(a)
+  tabs.open('s1', '/a.md')
+  assert.equal(viewOf(tabs, a), 'edit')
+})
+
+test('视图没变不通知；别的会话的标签不受影响', () => {
+  const tabs = new WorkbenchTabs()
+  tabs.setSession('s1')
+  const a = tabs.open('s1', '/a.md')
+  let calls = 0
+  tabs.subscribe(() => { calls++ })
+  tabs.setView(a, 'edit')
+  assert.equal(calls, 0)
+  tabs.setView(a, 'preview')
+  assert.equal(calls, 1)
+  tabs.setSession('s2')
+  tabs.setView(a, 'edit')
+  tabs.setSession('s1')
+  assert.equal(viewOf(tabs, a), 'preview')
+})

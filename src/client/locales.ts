@@ -30,6 +30,11 @@ export const zh: Record<string, string> = {
   'tabs.close': '关闭',
   'editor.save': '保存',
   'forward.opened': '已在 creator UI 中打开',
+  'preview.edit': '编辑',
+  'preview.preview': '预览',
+  'preview.stale': '预览显示的是已保存的内容',
+  'preview.loading': '正在读取…',
+  'preview.imageFailed': '图片 {path} 读取失败：{message}',
 }
 
 export const en: Record<string, string> = {
@@ -62,4 +67,9 @@ export const en: Record<string, string> = {
   'tabs.close': 'Close',
   'editor.save': 'Save',
   'forward.opened': 'Opened in creator UI',
+  'preview.edit': 'Edit',
+  'preview.preview': 'Preview',
+  'preview.stale': 'The preview shows the saved content',
+  'preview.loading': 'Loading…',
+  'preview.imageFailed': 'Could not read image {path}: {message}',
 }

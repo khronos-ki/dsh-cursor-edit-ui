@@ -61,7 +61,7 @@ export function apply(ctx: Context): void {
   const saveDeps: SaveDeps = { documents, logger: platform.logger, write: request => writeText(platform.connection, t, request) }
   const guard = new CloseGuard({ save: key => saveDocument(saveDeps, key, false), documents, tabs })
   const Editor = createWorkbenchEditor({
-    ...saveDeps, runtime, tabs, guard, t, themeId, wrap: true,
+    ...saveDeps, runtime, tabs, guard, t, themeId, wrap: true, read, files: platform.remote.workspaceFiles,
     reopen: (sessionId, path) => { void openFile(sessionId, path) },
   })
   platform.effect(() => {

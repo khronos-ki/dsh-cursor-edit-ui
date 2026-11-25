@@ -1,9 +1,13 @@
+/** 编辑器区显示 Monaco 还是 Markdown 预览；关标签即忘，重开回到编辑。 */
+export type TabView = 'edit' | 'preview'
+
 export interface OpenTab {
   readonly key: string
   readonly sessionId: string
   /** 宿主上的绝对路径。 */
   readonly path: string
   readonly title: string
+  readonly view: TabView
 }
 
 export interface TabsSnapshot {
@@ -54,7 +58,7 @@ export class WorkbenchTabs {
   open(sessionId: string, path: string): string {
     const key = tabKey(sessionId, path)
     const entry = this.#entry(sessionId)
-    if (!entry.tabs.some(tab => tab.key === key)) entry.tabs.push({ key, sessionId, path, title: titleOf(path) })
+    if (!entry.tabs.some(tab => tab.key === key)) entry.tabs.push({ key, sessionId, path, title: titleOf(path), view: 'edit' })
     entry.active = key
     this.#error = undefined
     if (sessionId === this.#sessionId) this.#emit()
@@ -65,6 +69,16 @@ export class WorkbenchTabs {
     const entry = this.#current()
     if (entry === undefined || !entry.tabs.some(tab => tab.key === key) || entry.active === key) return
     entry.active = key
+    this.#emit()
+  }
+
+  /** 只改当前会话的标签。 */
+  setView(key: string, view: TabView): void {
+    const entry = this.#current()
+    const index = entry?.tabs.findIndex(tab => tab.key === key) ?? -1
+    const tab = entry?.tabs[index]
+    if (entry === undefined || tab === undefined || tab.view === view) return
+    entry.tabs[index] = { ...tab, view }
     this.#emit()
   }
 

@@ -4,7 +4,8 @@ import { defineConfig } from 'tsdown'
 const { name } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
 
 // dsh 的模块系统只认 `__ModuleLoader__.load({ id, factory })`：id 必须等于包名，
-// factory 收到的 require 只能解析平台共享模块（react 等），所以它们必须留作外部依赖。
+// factory 收到的 require 只能解析平台共享模块（react 等），所以它们必须留作外部依赖；
+// 其余运行时依赖（marked）必须打进来，否则产物里留下 require 会在 dsh 里解析失败。
 export default defineConfig({
   entry: { client: 'src/client/index.tsx' },
   tsconfig: 'tsconfig.client.json',
@@ -15,7 +16,7 @@ export default defineConfig({
   clean: false,
   dts: false,
   sourcemap: false,
-  deps: { neverBundle: ['react', 'react/jsx-runtime'] },
+  deps: { neverBundle: ['react', 'react/jsx-runtime'], alwaysBundle: ['marked'] },
   outExtensions: () => ({ js: '.js' }),
   outputOptions: {
     banner: `window.__ModuleLoader__.load({\n\tid: ${JSON.stringify(name)},\n\tfactory: (require) => {\n\t\tvar module = { exports: {} };\n\t\tvar exports = module.exports;`,

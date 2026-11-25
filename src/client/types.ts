@@ -68,7 +68,8 @@ export interface WorkspaceFilesRemote {
   readBytes(
     sessionId: string,
     path: string,
-    options: Record<string, never>,
+    /** `baseFile`：相对 `path` 按这个文件所在目录解析（Markdown 里的图片）。 */
+    options: { readonly baseFile?: string },
     signal?: AbortSignal,
   ): Promise<RemoteResult<{ readonly absolutePath: string; readonly version: string; readonly data: Uint8Array }>>
   /** dsh 自带文件树用绝对路径逐层调用（根为会话 `cwd`）。 */

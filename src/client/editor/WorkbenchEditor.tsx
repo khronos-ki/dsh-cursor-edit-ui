@@ -1,16 +1,25 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import type * as Monaco from 'monaco-editor'
-import type { Translate } from '../types.ts'
+import type { Translate, WorkspaceFilesRemote } from '../types.ts'
 import type { CloseGuard } from '../shell/close-guard.ts'
 import { CloseDialog } from '../shell/CloseDialog.tsx'
-import type { WorkbenchTabs } from '../shell/tabs.ts'
+import type { TabView, WorkbenchTabs } from '../shell/tabs.ts'
+import { isMarkdownPath, isPreviewShortcut } from './markdown.ts'
+import { MarkdownPreview } from './MarkdownPreview.tsx'
 import type { MonacoRuntime } from './runtime.ts'
 import { saveDocument, type SaveDeps } from './save.ts'
+import type { ReadOutcome } from './source.ts'
+
+/** Monaco 上下文键：当前标签是 Markdown 时 Ctrl+Shift+V 才归预览切换，其它文件保持原样。 */
+const MARKDOWN_CONTEXT = 'dshCursorEditUi.markdown'
 
 export interface WorkbenchEditorDeps extends SaveDeps {
   readonly runtime: MonacoRuntime
   readonly tabs: WorkbenchTabs
+  /** Markdown 预览读磁盘上已保存的正文与图片。 */
+  readonly read: (sessionId: string, path: string, signal: AbortSignal) => Promise<ReadOutcome>
+  readonly files: Pick<WorkspaceFilesRemote, 'readBytes'>
   /** 点标签 ×：有未保存修改时先问。 */
   readonly guard: CloseGuard
   readonly t: Translate
@@ -31,11 +40,19 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
     const state = useSyncExternalStore(documents.subscribe, readActive, readActive)
     const runtimeState = useSyncExternalStore(runtime.subscribe, runtime.getState, runtime.getState)
     const api = runtimeState.status === 'ready' ? runtimeState.api : undefined
+    const activeTab = snap.tabs.find(tab => tab.key === active)
+    const markdown = activeTab !== undefined && isMarkdownPath(activeTab.path)
+    const previewing = markdown && activeTab.view === 'preview'
     const hostRef = useRef<HTMLDivElement | null>(null)
     const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
+    const markdownKeyRef = useRef<Monaco.editor.IContextKey<boolean> | null>(null)
     const shownRef = useRef<string | undefined>(undefined)
     const activeRef = useRef(active)
     activeRef.current = active
+    const previewingRef = useRef(previewing)
+    previewingRef.current = previewing
+
+    const setView = (view: TabView): void => { if (active !== undefined) tabs.setView(active, view) }
 
     useEffect(() => {
       if (runtime.getState().status === 'idle') void runtime.load().catch(() => {})
@@ -66,15 +83,36 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
           if (key !== undefined) void saveDocument(deps, key, false)
         },
       })
+      markdownKeyRef.current = editor.createContextKey(MARKDOWN_CONTEXT, false)
+      editor.addAction({
+        id: 'dsh-cursor-edit-ui.togglePreview',
+        label: t('preview.preview'),
+        keybindings: [api.KeyMod.CtrlCmd | api.KeyMod.Shift | api.KeyCode.KeyV],
+        precondition: MARKDOWN_CONTEXT,
+        run: () => {
+          const key = activeRef.current
+          if (key !== undefined) tabs.setView(key, 'preview')
+        },
+      })
       editorRef.current = editor
       return () => {
         const shown = shownRef.current
         if (shown !== undefined) documents.saveViewState(shown, editor.saveViewState())
         editor.dispose()
         editorRef.current = null
+        markdownKeyRef.current = null
         shownRef.current = undefined
       }
     }, [api])
+
+    useEffect(() => { markdownKeyRef.current?.set(markdown) }, [api, markdown])
+
+    // 预览时 Monaco 只是隐藏：切回编辑把焦点还给它，撤销历史、光标、滚动都还在。
+    const wasPreviewingRef = useRef(previewing)
+    useEffect(() => {
+      if (wasPreviewingRef.current && !previewing) editorRef.current?.focus()
+      wasPreviewingRef.current = previewing
+    }, [previewing])
 
     const model = active === undefined ? undefined : documents.model(active)
     useEffect(() => {
@@ -87,7 +125,7 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
       if (active !== undefined) {
         const viewState = documents.viewState(active)
         if (viewState !== null) editor.restoreViewState(viewState)
-        editor.focus()
+        if (!previewingRef.current) editor.focus()
       }
       shownRef.current = active
     }, [active, model, api])
@@ -124,6 +162,32 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
             })}
           </div>
         )}
+        {!markdown ? null : (
+          <div className="cui-md-bar" onKeyDown={(event) => {
+            if (!isPreviewShortcut(event)) return
+            event.preventDefault()
+            setView(previewing ? 'edit' : 'preview')
+          }}>
+            <div className="cui-md-toggle" role="group">
+              {(['edit', 'preview'] as const).map(view => (
+                <button key={view} type="button" className="cui-md-mode" data-mode={view}
+                  data-active={(view === 'preview') === previewing ? 'true' : 'false'} aria-pressed={(view === 'preview') === previewing}
+                  title="Ctrl+Shift+V" onClick={() => { setView(view) }}>
+                  {t(view === 'edit' ? 'preview.edit' : 'preview.preview')}
+                </button>
+              ))}
+            </div>
+            {previewing && state?.dirty === true ? (
+              <>
+                <span className="cui-md-stale">{t('preview.stale')}</span>
+                <button type="button" className="dce-action cui-md-save" disabled={state.saving}
+                  onClick={() => { if (active !== undefined) void saveDocument(deps, active, false) }}>
+                  {t(state.saving ? 'close.saving' : 'editor.save')}
+                </button>
+              </>
+            ) : null}
+          </div>
+        )}
         {notice === undefined ? null : <div className="cui-notice">{notice}</div>}
         {conflict === undefined ? null : (
           <div className="dce-notice cui-conflict" data-tone="warn" data-kind={conflict.kind}>
@@ -142,7 +206,14 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
             )}
           </div>
         )}
-        <div className="cui-editor-host" ref={hostRef} style={{ visibility: active === undefined ? 'hidden' : 'visible' }} />
+        <div className="cui-editor-stage">
+          <div className="cui-editor-host" ref={hostRef} style={{ visibility: active === undefined || previewing ? 'hidden' : 'visible' }} />
+          {!previewing || activeTab === undefined ? null : (
+            <MarkdownPreview key={activeTab.key} files={deps.files} read={deps.read} sessionId={activeTab.sessionId} path={activeTab.path}
+              refresh={`${state?.version ?? ''}\n${state?.conflict?.currentVersion ?? ''}`} t={t}
+              onExit={() => { setView('edit') }} />
+          )}
+        </div>
         {runtimeState.status === 'failed'
           ? <div className="cui-notice">{t('error.editorUnavailable', { message: runtimeState.message })}</div>
           : null}
