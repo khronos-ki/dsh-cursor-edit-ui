@@ -102,7 +102,8 @@ const CLICKABLE_LINK = /^(?:https?:\/\/|mailto:)/i
 // 原文里的 HTML 不执行：注释去掉，其余转义成文字。链接只放行 http(s) / mailto，点击由预览接管。
 const renderer = new Marked({
   gfm: true,
-  breaks: false,
+  // 小说常一行一句：单个换行就换行，不把中文句子并成一行再插空格。
+  breaks: true,
   async: false,
   renderer: {
     html({ text, block }) {
