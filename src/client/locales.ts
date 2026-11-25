@@ -51,6 +51,12 @@ export const zh: Record<string, string> = {
   'settings.readOnly': '当前 dsh 的设置是只读的。',
   'settings.loading': '正在读取设置…',
   'settings.unavailable': 'dsh 现在没有提供本插件的设置（后台部分可能没启用）。',
+  'quote.add': 'Add to Chat',
+  'quote.shortcut': 'Ctrl+L',
+  'quote.busy': '对话正忙，稍后再试',
+  'quote.noInput': '找不到当前会话的输入框',
+  'quote.notFound': '文件里已找不到引用的原文，只打开了文件',
+  'quote.header': '来自 `{path}` 第 {start}–{end} 行',
 }
 
 export const en: Record<string, string> = {
@@ -102,4 +108,10 @@ export const en: Record<string, string> = {
   'settings.readOnly': 'Settings are read-only in this dsh.',
   'settings.loading': 'Loading settings…',
   'settings.unavailable': 'dsh is not serving this plugin’s settings right now (its host half may be off).',
+  'quote.add': 'Add to Chat',
+  'quote.shortcut': 'Ctrl+L',
+  'quote.busy': 'The chat is busy. Try again in a moment.',
+  'quote.noInput': 'No chat input found for the current session',
+  'quote.notFound': 'The quoted text is no longer in the file; opened the file only',
+  'quote.header': 'From `{path}` lines {start}–{end}',
 }

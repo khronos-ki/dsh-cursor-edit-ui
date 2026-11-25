@@ -12,6 +12,7 @@ import { readText, writeText, type ReadOutcome } from './editor/source.ts'
 import { createWorkbenchEditor } from './editor/WorkbenchEditor.tsx'
 import { en, LOCALE_NAMESPACE, zh } from './locales.ts'
 import { installOverlayVars } from './overlay-vars.ts'
+import { QuoteFeature } from './quote/feature.ts'
 import { bindEditorConfig, type ConfigFormsLike } from './settings/config-form.ts'
 import { SettingsDraft } from './settings/settings-draft.ts'
 import { createSettingsPage } from './settings/SettingsPage.tsx'
@@ -67,9 +68,12 @@ export function apply(ctx: Context): void {
   const openFile = createOpenFile({ load: () => runtime.load(), read, documents, tabs })
   const saveDeps: SaveDeps = { documents, logger: platform.logger, write: request => writeText(platform.connection, t, request) }
   const guard = new CloseGuard({ save: key => saveDocument(saveDeps, key, false), documents, tabs })
+  const quote = new QuoteFeature({ platform, t, tabs, documents, layout, openFile })
+  quote.register()
   const Editor = createWorkbenchEditor({
     ...saveDeps, runtime, tabs, guard, t, themeId, appearance, read, files: platform.remote.workspaceFiles,
     reopen: (sessionId, path) => { void openFile(sessionId, path) },
+    quote,
   })
   platform.effect(() => {
     const watch = new ExternalWatch({
@@ -108,7 +112,7 @@ export function apply(ctx: Context): void {
   )), 'dsh-cursor-edit-ui: workbench')
   platform.effect(() => platform.slots.inject('conversation.input.overlay', () => platform.slots.register(
     { name: 'conversation.input.overlay', id: 'creator-ui-session-watch', order: 999, label: '' },
-    createSessionWatch(session),
+    createSessionWatch(session, quote.reportInput),
   )), 'dsh-cursor-edit-ui: session watch')
 
   const ForwardBody = createForwardBody((sessionId, path) => { void openFile(sessionId, path) }, t)

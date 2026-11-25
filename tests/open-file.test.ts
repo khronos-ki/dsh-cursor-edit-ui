@@ -23,8 +23,9 @@ function fakes(dirty: boolean) {
 
 test('相对路径打开：读盘拿到绝对路径，用绝对路径建文档和标签', async () => {
   const { deps, log } = fakes(false)
-  await createOpenFile(deps)('s1', 'a.md')
+  const key = await createOpenFile(deps)('s1', 'a.md')
   assert.deepEqual(log, ['ensure s1\u0000D:/book/a.md', 'apply s1\u0000D:/book/a.md hello', 'open s1 D:/book/a.md'])
+  assert.equal(key, 's1\u0000D:/book/a.md')
 })
 
 test('已有未保存修改时不覆盖，只切过去', async () => {
@@ -35,6 +36,6 @@ test('已有未保存修改时不覆盖，只切过去', async () => {
 
 test('读失败报错，不开标签', async () => {
   const { deps, log } = fakes(false)
-  await createOpenFile(deps)('s1', 'missing.md')
+  assert.equal(await createOpenFile(deps)('s1', 'missing.md'), undefined)
   assert.deepEqual(log, ['error not found'])
 })

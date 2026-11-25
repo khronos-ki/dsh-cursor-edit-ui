@@ -6,6 +6,7 @@
  */
 import type { ReactNode } from 'react'
 import type { ThemeFontsLike } from './editor/appearance.ts'
+import type { ChatInput, ReferenceInsert } from './quote/insert.ts'
 import type { OverlayEntryLike } from './shell/code-ui-notice.ts'
 
 export type Disposable = () => void
@@ -34,6 +35,7 @@ export interface SlotService {
     readonly key?: string
     readonly id?: string
     readonly order?: number
+    readonly priority?: number
     readonly label?: string
     readonly locale?: string
   }, component: unknown): Disposable
@@ -110,6 +112,8 @@ export interface PlatformContext {
   readonly logger: PlatformLogger
   on(event: 'theme/change', listener: () => void): Disposable
   effect(callback: () => Disposable | void, label: string): Disposable
+  /** 按名取服务（`sessions`、`conversation`）；不在时为 `undefined`。 */
+  get(name: string): unknown
   /** 可选服务：到位时在子 Context 里跑回调，服务离开时子 Context 一起卸下。 */
   inject(deps: readonly string[], callback: (scope: PlatformContext) => void): unknown
 }
@@ -155,6 +159,54 @@ export type DocumentBody = (props: DocumentBodyProps) => ReactNode
 /** root 作用域的会话表；没有「当前会话」，当前会话见 shell/current-session.ts。 */
 export interface SessionsSnapshot {
   readonly byId: Readonly<Record<string, { readonly cwd?: string } | undefined>>
+}
+
+/** `sessions` 服务：`scope(id)` 是会话作用域 Context，`conversation.input.for` 凭它找该会话的输入门面。 */
+export interface SessionsService {
+  readonly list: { getSnapshot(): SessionsSnapshot }
+  scope(sessionId: string): unknown
+}
+
+export interface ConversationService {
+  readonly input: { for(sessionScope: unknown): ChatInput }
+}
+
+/** 输入触发源（`dsh-client-ui-input-trigger`）里用到的部分。 */
+export interface QuoteTriggerSource {
+  readonly trigger: '@'
+  readonly name: string
+  readonly order?: number
+  readonly showGroupTitle?: boolean
+  candidates(session: { readonly sessionId: string }, request: unknown): Promise<readonly never[]>
+  onPick(pick: unknown): undefined
+  /** 点输入框里的标签。 */
+  openReference(session: { readonly sessionId: string }, reference: Pick<ReferenceInsert, 'ref' | 'appearance'>): boolean
+  readonly codec: {
+    clipboardText(ref: string): string
+    /** 发送时逐个标签调用；失败会挡住发送。 */
+    serialize(ref: string, signal: AbortSignal): Promise<string>
+  }
+}
+
+export interface InputTriggersService {
+  registerSource(source: QuoteTriggerSource): Disposable
+}
+
+/** 已发消息文本的匹配规则（`ctx.uiConversation.userText`）。 */
+export interface UserTextRuleLike<Data> {
+  readonly id: string
+  readonly order: number
+  match(text: string, from: number): { readonly id: string; readonly start: number; readonly end: number; readonly data: Data } | undefined
+}
+
+export interface UiConversationService {
+  readonly userText: { register(rule: UserTextRuleLike<unknown>): Disposable }
+}
+
+/** 会话作用域插槽交给组件的标准属性里用到的部分。 */
+export interface SessionSlotProps {
+  readonly sessionId?: string
+  readonly inputActions?: unknown
 }
 
 /** `shell.overlay` 插槽（root 作用域）交给组件的标准属性。 */

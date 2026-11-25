@@ -47,6 +47,51 @@ const STYLES = `
   color: var(--dsw-alias-label-secondary);
   background: var(--dsw-alias-bg-base);
 }
+.cui-quote-widget { padding: 2px 0; }
+.cui-quote-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-3);
+  box-shadow: 0 2px 8px var(--dsw-alias-bg-mask-1);
+  cursor: pointer;
+}
+.cui-quote-button:hover { background: var(--dsw-alias-bg-layer-2); }
+.cui-quote-key { color: var(--dsw-alias-label-secondary); }
+.cui-quote-notice {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 5;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-3);
+  box-shadow: 0 4px 16px var(--dsw-alias-bg-mask-1);
+}
+.cui-quote-chip {
+  display: inline-block;
+  margin: 0 2px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  vertical-align: baseline;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+}
+.cui-quote-chip[data-interactive="true"] { cursor: pointer; }
+.cui-quote-chip[data-interactive="true"]:hover { background: var(--dsw-alias-bg-mask-1); }
 `
 
 /** 热重载时按归属标记替换旧样式，避免叠两份。 */

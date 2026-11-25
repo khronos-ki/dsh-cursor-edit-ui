@@ -2,6 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import type * as Monaco from 'monaco-editor'
 import type { Translate, WorkspaceFilesRemote } from '../types.ts'
+import type { QuoteFeature } from '../quote/feature.ts'
 import type { CloseGuard } from '../shell/close-guard.ts'
 import { CloseDialog } from '../shell/CloseDialog.tsx'
 import type { TabView, WorkbenchTabs } from '../shell/tabs.ts'
@@ -30,7 +31,11 @@ export interface WorkbenchEditorDeps extends SaveDeps {
   readonly appearance: AppearanceStore
   /** 冲突时「重新载入」：本地修改已丢弃，按绝对路径重读磁盘。 */
   readonly reopen: (sessionId: string, path: string) => void
+  /** Add to Chat 浮钮与快捷键、「打开后选中范围」、引用提示。 */
+  readonly quote: Pick<QuoteFeature, 'attach' | 'reveal' | 'notice'>
 }
+
+const QUOTE_NOTICE_MS = 4000
 
 /** 只有一个 Monaco 实例：切标签换 model 并存取视图状态；model 归 `Documents` 管，卸载时不释放。 */
 export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNode {
@@ -43,6 +48,8 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
     const runtimeState = useSyncExternalStore(runtime.subscribe, runtime.getState, runtime.getState)
     const api = runtimeState.status === 'ready' ? runtimeState.api : undefined
     const appearance = useSyncExternalStore(deps.appearance.subscribe, deps.appearance.getSnapshot, deps.appearance.getSnapshot)
+    const revealRevision = useSyncExternalStore(deps.quote.reveal.subscribe, deps.quote.reveal.getSnapshot, deps.quote.reveal.getSnapshot)
+    const quoteNotice = useSyncExternalStore(deps.quote.notice.subscribe, deps.quote.notice.getSnapshot, deps.quote.notice.getSnapshot)
     const activeTab = snap.tabs.find(tab => tab.key === active)
     const markdown = activeTab !== undefined && isMarkdownPath(activeTab.path)
     const previewing = markdown && activeTab.view === 'preview'
@@ -97,8 +104,10 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
           if (key !== undefined) tabs.setView(key, 'preview')
         },
       })
+      const detachQuote = deps.quote.attach(editor, api)
       editorRef.current = editor
       return () => {
+        detachQuote()
         const shown = shownRef.current
         if (shown !== undefined) documents.saveViewState(shown, editor.saveViewState())
         editor.dispose()
@@ -134,6 +143,24 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
       }
       shownRef.current = active
     }, [active, model, api])
+
+    // 排在换 model 之后：恢复的视图状态不会盖掉要选中的范围。
+    useEffect(() => {
+      const editor = editorRef.current
+      if (editor === null || active === undefined || previewing || model === undefined || editor.getModel() !== model) return
+      const range = deps.quote.reveal.take(active)
+      if (range === undefined) return
+      const selection = { startLineNumber: range.startLine, startColumn: range.startColumn, endLineNumber: range.endLine, endColumn: range.endColumn }
+      editor.setSelection(selection)
+      editor.revealRangeInCenterIfOutsideViewport(selection)
+      editor.focus()
+    }, [active, model, api, previewing, revealRevision])
+
+    useEffect(() => {
+      if (quoteNotice === undefined) return undefined
+      const timer = setTimeout(() => { deps.quote.notice.clear(quoteNotice.seq) }, QUOTE_NOTICE_MS)
+      return () => { clearTimeout(timer) }
+    }, [quoteNotice])
 
     // 非当前标签的未保存状态也会变（外部改动、对话框里保存），按集合订阅才能及时重画圆点。
     const readDirty = (): string => snap.tabs.filter(tab => documents.state(tab.key)?.dirty === true).map(tab => tab.key).join('\n')
@@ -213,6 +240,7 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
         )}
         <div className="cui-editor-stage">
           <div className="cui-editor-host" ref={hostRef} style={{ visibility: active === undefined || previewing ? 'hidden' : 'visible' }} />
+          {quoteNotice === undefined ? null : <div className="cui-quote-notice" role="status">{quoteNotice.text}</div>}
           {!previewing || activeTab === undefined ? null : (
             <MarkdownPreview key={activeTab.key} files={deps.files} read={deps.read} sessionId={activeTab.sessionId} path={activeTab.path}
               refresh={`${state?.version ?? ''}\n${state?.conflict?.currentVersion ?? ''}`} t={t}
