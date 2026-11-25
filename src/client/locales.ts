@@ -29,6 +29,7 @@ export const zh: Record<string, string> = {
   'explorer.loadFailed': '读取目录失败：{message}',
   'tabs.close': '关闭',
   'editor.save': '保存',
+  'forward.opened': '已在 creator UI 中打开',
 }
 
 export const en: Record<string, string> = {
@@ -60,4 +61,5 @@ export const en: Record<string, string> = {
   'explorer.loadFailed': 'Failed to list folder: {message}',
   'tabs.close': 'Close',
   'editor.save': 'Save',
+  'forward.opened': 'Opened in creator UI',
 }

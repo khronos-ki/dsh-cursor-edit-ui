@@ -1,14 +1,14 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { ASSET_PREFIX, PLUGIN_NAME } from '../shared/protocol.ts'
 import { Documents } from './editor/documents.ts'
-import { createEditorBody } from './editor/EditorBody.tsx'
+import { createForwardBody } from './editor/forward.tsx'
 import { createFileTree } from './explorer/FileTree.tsx'
 import { MonacoRuntime, monacoLocaleFor } from './editor/runtime.ts'
 import { readText, writeText, type ReadOutcome } from './editor/source.ts'
 import { createWorkbenchEditor } from './editor/WorkbenchEditor.tsx'
 import { en, LOCALE_NAMESPACE, zh } from './locales.ts'
 import { installOverlayVars } from './overlay-vars.ts'
-import { LayoutStore } from './shell/layout.ts'
+import { LayoutStore, whileCreator } from './shell/layout.ts'
 import { CurrentSession } from './shell/current-session.ts'
 import { createModeBar } from './shell/ModeBar.tsx'
 import { createOpenFile } from './shell/open-file.ts'
@@ -44,16 +44,12 @@ export function apply(ctx: Context): void {
   const documents = new Documents()
   const runtime = new MonacoRuntime(ASSET_PREFIX.slice(0, -1), monacoLocaleFor(platform.locale.getLocale().active))
   const themeId = (): string => platform.theme.getTheme().active.colorScheme === 'dark' ? 'vs-dark' : 'vs'
-  void runtime.load().catch((error: unknown) => {
-    platform.logger.warn('dsh-cursor-edit-ui: 编辑器加载失败（%s），检查 /dsh-cursor-edit-ui/vs/ 是否能返回 loader.js',
-      error instanceof Error ? error.message : String(error))
-  })
 
   platform.effect(installStyles, 'dsh-cursor-edit-ui: styles')
-  platform.effect(installOverlayVars, 'dsh-cursor-edit-ui: overlay vars')
   platform.effect(() => platform.locale.register(LOCALE_NAMESPACE, { zh, en }), 'dsh-cursor-edit-ui: dictionaries')
 
   const layout = new LayoutStore()
+  platform.effect(() => whileCreator(layout, installOverlayVars), 'dsh-cursor-edit-ui: overlay vars while creator UI')
   const session = new CurrentSession()
   const tabs = new WorkbenchTabs()
   const read = (sessionId: string, path: string, signal: AbortSignal): Promise<ReadOutcome> =>
@@ -88,27 +84,22 @@ export function apply(ctx: Context): void {
     createSessionWatch(session),
   )), 'dsh-cursor-edit-ui: session watch')
 
-  platform.effect(() => platform.documentPreviews.register({
-    id: VIEWER_ID,
-    extensions: TEXT_EXTENSIONS,
-    priority: 'extension',
-    title: () => t('viewer.title'),
-    loading: 'renderer',
-    wrap: true,
-  }), 'dsh-cursor-edit-ui: document claim')
-
-  platform.effect(() => platform.slots.inject('sidebar.right.tab.document', () => platform.slots.register(
-    { name: 'sidebar.right.tab.document', key: VIEWER_ID, locale: LOCALE_NAMESPACE },
-    createEditorBody({
-      documents,
-      runtime,
-      t,
-      logger: platform.logger,
-      read,
-      write: request => writeText(platform.connection, t, request),
-      themeId,
-    }),
-  )), 'dsh-cursor-edit-ui: editor body')
+  const ForwardBody = createForwardBody((sessionId, path) => { void openFile(sessionId, path) }, t)
+  platform.effect(() => whileCreator(layout, () => {
+    const claim = platform.documentPreviews.register({
+      id: VIEWER_ID,
+      extensions: TEXT_EXTENSIONS,
+      priority: 'extension',
+      title: () => t('viewer.title'),
+      loading: 'renderer',
+      wrap: true,
+    })
+    const body = platform.slots.inject('sidebar.right.tab.document', () => platform.slots.register(
+      { name: 'sidebar.right.tab.document', key: VIEWER_ID, locale: LOCALE_NAMESPACE },
+      ForwardBody,
+    ))
+    return () => { body(); claim() }
+  }), 'dsh-cursor-edit-ui: forward while creator UI')
 
   platform.effect(() => platform.on('theme/change', () => {
     const state = runtime.getState()
