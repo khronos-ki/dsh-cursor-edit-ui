@@ -2,12 +2,6 @@ export const LOCALE_NAMESPACE = 'dshCursorEditUi'
 
 export const zh: Record<string, string> = {
   'viewer.title': '编辑',
-  'state.loadingEditor': '正在加载编辑器…',
-  'state.loading': '正在读取文件…',
-  'state.retry': '重试',
-  'status.saved': '已保存',
-  'status.unsaved': '未保存',
-  'status.saving': '正在保存…',
   'conflict.stale': '磁盘上的文件已被改过，保存未执行。',
   'conflict.external': '磁盘上的文件已被改过，你还有未保存的修改。',
   'conflict.reload': '重新载入',
@@ -34,12 +28,6 @@ export const zh: Record<string, string> = {
 
 export const en: Record<string, string> = {
   'viewer.title': 'Edit',
-  'state.loadingEditor': 'Loading editor…',
-  'state.loading': 'Reading file…',
-  'state.retry': 'Retry',
-  'status.saved': 'Saved',
-  'status.unsaved': 'Unsaved',
-  'status.saving': 'Saving…',
   'conflict.stale': 'The file changed on disk; nothing was saved.',
   'conflict.external': 'The file changed on disk while you have unsaved edits.',
   'conflict.reload': 'Reload',
