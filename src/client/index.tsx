@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { ASSET_PREFIX, PLUGIN_NAME } from '../shared/protocol.ts'
 import { Documents } from './editor/documents.ts'
 import { createEditorBody } from './editor/EditorBody.tsx'
+import { createFileTree } from './explorer/FileTree.tsx'
 import { MonacoRuntime, monacoLocaleFor } from './editor/runtime.ts'
 import { readText, writeText } from './editor/source.ts'
 import { en, LOCALE_NAMESPACE, zh } from './locales.ts'
@@ -48,6 +49,11 @@ export function apply(ctx: Context): void {
   platform.effect(() => platform.locale.register(LOCALE_NAMESPACE, { zh, en }), 'dsh-cursor-edit-ui: dictionaries')
 
   const layout = new LayoutStore()
+  const FileTree = createFileTree({
+    files: platform.remote.workspaceFiles,
+    t,
+    onOpen: (sessionId, path) => { platform.logger.info('dsh-cursor-edit-ui: open %s in %s', path, sessionId) },
+  })
   platform.effect(installShellStyles, 'dsh-cursor-edit-ui: shell styles')
   platform.effect(() => platform.slots.inject('shell.overlay', () => platform.slots.register(
     { name: 'shell.overlay', id: 'creator-ui-mode-bar', order: 5, label: t('creator.bar') },
@@ -55,7 +61,11 @@ export function apply(ctx: Context): void {
   )), 'dsh-cursor-edit-ui: mode bar')
   platform.effect(() => platform.slots.inject('shell.overlay', () => platform.slots.register(
     { name: 'shell.overlay', id: 'creator-ui-workbench', order: 10, label: 'creator UI' },
-    createWorkbench(layout, t, { editor: null, explorer: () => null, onSession: () => {} }),
+    createWorkbench(layout, t, {
+      editor: null,
+      explorer: (sessionId, root) => <FileTree sessionId={sessionId} root={root} />,
+      onSession: () => {},
+    }),
   )), 'dsh-cursor-edit-ui: workbench')
 
   platform.effect(() => platform.documentPreviews.register({

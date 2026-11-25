@@ -7,7 +7,8 @@ import { clampWidth, type LayoutStore } from './layout.ts'
 
 export interface WorkbenchParts {
   readonly editor: ReactNode
-  readonly explorer: (sessionId: string | undefined) => ReactNode
+  /** `root` 是会话工作目录（绝对路径）。 */
+  readonly explorer: (sessionId: string | undefined, root: string | undefined) => ReactNode
   readonly onSession: (sessionId: string | undefined) => void
 }
 
@@ -15,6 +16,7 @@ export function createWorkbench(store: LayoutStore, t: Translate, parts: Workben
   return function CreatorWorkbench(props: ShellOverlayProps): ReactNode {
     const layout = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
     const sessionId = props.useSessions?.(snapshot => snapshot.current)
+    const root = props.useSessions?.(snapshot => sessionId === undefined ? undefined : snapshot.byId[sessionId]?.cwd)
     const rootRef = useRef<HTMLDivElement | null>(null)
     const width = clampWidth(layout.width, window.innerWidth)
 
@@ -49,7 +51,7 @@ export function createWorkbench(store: LayoutStore, t: Translate, parts: Workben
         <div className="cui-grip" title={t('creator.grip')} onPointerDown={startResize} />
         <section className="cui-pane cui-editor">{parts.editor}</section>
         <div className="cui-divider" title={t('creator.divider')} onPointerDown={startSplit} />
-        <section className="cui-pane cui-explorer">{parts.explorer(sessionId)}</section>
+        <section className="cui-pane cui-explorer">{parts.explorer(sessionId, root)}</section>
       </div>
     )
   }

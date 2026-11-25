@@ -52,6 +52,18 @@ export type RemoteResult<Value> =
   | { readonly ok: true; readonly value: Value }
   | { readonly ok: false; readonly error: { readonly code: string; readonly message: string; readonly details?: unknown } }
 
+export interface WorkspaceDirectoryEntry {
+  readonly name: string
+  readonly type: 'file' | 'directory' | 'other'
+  readonly size?: number
+}
+
+export interface WorkspaceDirectoryListing {
+  readonly path: string
+  readonly entries: readonly WorkspaceDirectoryEntry[]
+  readonly truncated: boolean
+}
+
 export interface WorkspaceFilesRemote {
   readBytes(
     sessionId: string,
@@ -59,6 +71,8 @@ export interface WorkspaceFilesRemote {
     options: Record<string, never>,
     signal?: AbortSignal,
   ): Promise<RemoteResult<{ readonly absolutePath: string; readonly version: string; readonly data: Uint8Array }>>
+  /** dsh 自带文件树用绝对路径逐层调用（根为会话 `cwd`）。 */
+  list(sessionId: string, path: string, signal?: AbortSignal): Promise<RemoteResult<WorkspaceDirectoryListing>>
 }
 
 export interface ConnectionService {
@@ -120,6 +134,7 @@ export type DocumentBody = (props: DocumentBodyProps) => ReactNode
 
 export interface SessionsSnapshot {
   readonly current: string | undefined
+  readonly byId: Readonly<Record<string, { readonly cwd?: string } | undefined>>
 }
 
 /** `shell.overlay` 插槽交给组件的属性；`dsh-code-ui` 用 `useSessions(s => s.current)` 取当前会话。 */

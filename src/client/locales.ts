@@ -23,6 +23,10 @@ export const zh: Record<string, string> = {
   'creator.grip': '拖动调整工作台宽度',
   'creator.divider': '拖动调整两栏比例',
   'creator.noSession': '没有当前会话',
+  'explorer.empty': '这个文件夹是空的',
+  'explorer.truncated': '条目太多，只显示了前一部分',
+  'explorer.loading': '正在读取…',
+  'explorer.loadFailed': '读取目录失败：{message}',
 }
 
 export const en: Record<string, string> = {
@@ -48,4 +52,8 @@ export const en: Record<string, string> = {
   'creator.grip': 'Drag to resize the workbench',
   'creator.divider': 'Drag to resize the panes',
   'creator.noSession': 'No current session',
+  'explorer.empty': 'This folder is empty',
+  'explorer.truncated': 'Too many entries; only the first ones are shown',
+  'explorer.loading': 'Loading…',
+  'explorer.loadFailed': 'Failed to list folder: {message}',
 }
