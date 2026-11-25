@@ -2,10 +2,12 @@ const STYLE_OWNER = 'dsh-cursor-edit-ui/shell'
 
 // dsh 壳层帧内联 `grid-template-columns: ${左栏}px minmax(0|400px, 1fr) minmax(0px, ${右栏}px)`，
 // 只有它含 "1fr) minmax(0px"（dockkit 分栏是 `minmax(0, Nfr)`）。左栏宽沿用 dsh 写在同一元素上的变量（Windows 才有）。
+// --cui-width 给对话区留足 400px，工作台挂在帧内的 overlayLayer 下，继承得到。
 export const SHELL_STYLES = `
 html[data-creator-ui="on"] [data-sidebar-right-panel] { display: none !important; }
 html[data-creator-ui="on"] [data-slot=root] [style*="grid-template-columns"][style*="1fr) minmax(0px"] {
-  grid-template-columns: var(--dsh-windows-sidebar-width, 280px) minmax(400px, 1fr) var(--creator-ui-width) !important;
+  --cui-width: min(var(--creator-ui-width), calc(100vw - var(--dsh-windows-sidebar-width, 280px) - 400px));
+  grid-template-columns: var(--dsh-windows-sidebar-width, 280px) minmax(400px, 1fr) var(--cui-width) !important;
 }
 .cui-modebar {
   position: fixed;
@@ -37,7 +39,7 @@ html[data-creator-ui="on"] [data-slot=root] [style*="grid-template-columns"][sty
   right: 0;
   bottom: 0;
   z-index: 9000;
-  width: var(--creator-ui-width);
+  width: var(--cui-width, var(--creator-ui-width));
   display: grid;
   grid-template-columns: minmax(0, var(--cui-left)) 6px minmax(0, var(--cui-right));
   background: var(--dsw-alias-bg-base);

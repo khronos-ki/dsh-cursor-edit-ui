@@ -45,5 +45,6 @@ test('返回的还原函数撤掉本次写入', () => {
 test('样式表把 dsh 壳层网格第三列换成工作台宽度，并隐藏原右栏', () => {
   assert.match(SHELL_STYLES, /html\[data-creator-ui="on"\] \[data-sidebar-right-panel\] \{ display: none !important; \}/)
   assert.match(SHELL_STYLES, /\[style\*="1fr\) minmax\(0px"\]/)
-  assert.match(SHELL_STYLES, /var\(--creator-ui-width\) !important/)
+  assert.match(SHELL_STYLES, /minmax\(400px, 1fr\) var\(--cui-width\) !important/)
+  assert.match(SHELL_STYLES, /--cui-width: min\(var\(--creator-ui-width\), calc\(100vw - var\(--dsh-windows-sidebar-width, 280px\) - 400px\)\)/)
 })

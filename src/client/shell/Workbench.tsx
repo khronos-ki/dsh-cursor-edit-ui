@@ -27,10 +27,12 @@ export function createWorkbench(store: LayoutStore, t: Translate, parts: Workben
 
     const startResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
       const startX = event.clientX
+      // 样式会再按左栏和对话区最小宽收窄，从实际显示宽度起算才跟手。
+      const startWidth = rootRef.current?.getBoundingClientRect().width ?? width
       trackPointer(event, (x) => {
-        store.setWidth(clampWidth(widthFromDrag(width, startX, x), window.innerWidth), false)
+        store.setWidth(clampWidth(widthFromDrag(startWidth, startX, x), window.innerWidth), false)
       }, (x) => {
-        store.setWidth(clampWidth(widthFromDrag(width, startX, x), window.innerWidth))
+        store.setWidth(clampWidth(widthFromDrag(startWidth, startX, x), window.innerWidth))
       })
     }
 
