@@ -11,9 +11,11 @@ export function createForwardBody(open: (sessionId: string, path: string) => voi
     const { sessionId } = props
     const meta = props.useResource(props.resourceAddress)
     const absolutePath = meta.value?.absolutePath
+    // dsh 复用已挂载的文档标签：同一文件再次点开只递增 revision，不重挂组件。
+    const revision = props.useTabInfo().tab.navigation.revision
     useEffect(() => {
       if (absolutePath !== undefined) open(sessionId, absolutePath)
-    }, [absolutePath, sessionId])
+    }, [absolutePath, sessionId, revision])
     return <div className="dce-overlay">{t('forward.opened')}</div>
   }
 }
