@@ -2,7 +2,7 @@ import { WRITE_ENDPOINT, type StaleVersionDetails, type WriteRequest, type Write
 import type { ConnectionService, Translate, WorkspaceFilesRemote } from '../types.ts'
 
 export type ReadOutcome =
-  | { readonly ok: true; readonly text: string; readonly version: string }
+  | { readonly ok: true; readonly text: string; readonly version: string; readonly absolutePath: string }
   | { readonly ok: false; readonly message: string }
 
 export type WriteOutcome =
@@ -21,7 +21,7 @@ export async function readText(
   if (!result.ok) return { ok: false, message: t('error.readFailed', { message: result.error.message }) }
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(result.value.data)
-    return { ok: true, text, version: result.value.version }
+    return { ok: true, text, version: result.value.version, absolutePath: result.value.absolutePath }
   } catch {
     return { ok: false, message: t('error.notText') }
   }

@@ -1,19 +1,15 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import type * as Monaco from 'monaco-editor'
-import { PROTOCOL, type WriteRequest } from '../../shared/protocol.ts'
-import type { DocumentBody, DocumentBodyProps, PlatformLogger, RendererContent, Translate } from '../types.ts'
-import type { Documents } from './documents.ts'
+import type { DocumentBody, DocumentBodyProps, RendererContent, Translate } from '../types.ts'
 import type { MonacoRuntime } from './runtime.ts'
-import type { ReadOutcome, WriteOutcome } from './source.ts'
+import { saveDocument, type SaveDeps } from './save.ts'
+import type { ReadOutcome } from './source.ts'
 
-export interface EditorFace {
-  readonly documents: Documents
+export interface EditorFace extends SaveDeps {
   readonly runtime: MonacoRuntime
   readonly t: Translate
-  readonly logger: PlatformLogger
   readonly read: (sessionId: string, path: string, signal: AbortSignal) => Promise<ReadOutcome>
-  readonly write: (request: WriteRequest) => Promise<WriteOutcome>
   /** 必须在 `editor.create` 之前定好主题，否则 Monaco 创建中途抛错。 */
   readonly themeId: () => string
 }
@@ -26,33 +22,6 @@ function navigationLine(params: unknown): number | undefined {
   if (typeof params !== 'object' || params === null) return undefined
   const { line } = params as { readonly line?: unknown }
   return typeof line === 'number' && Number.isInteger(line) && line > 0 ? line : undefined
-}
-
-/** @returns 写入后的磁盘版本；没写或失败时为 `undefined`。 */
-async function saveTab(face: EditorFace, tabId: string, force: boolean): Promise<string | undefined> {
-  const { documents } = face
-  const state = documents.state(tabId)
-  const model = documents.model(tabId)
-  if (state === undefined || model === undefined || state.saving) return undefined
-  if (!force && !state.dirty) return undefined
-  const baseVersion = force ? state.conflict?.currentVersion ?? state.version : state.version
-  if (baseVersion === undefined) return undefined
-  const alternativeVersionId = model.getAlternativeVersionId()
-  documents.update(tabId, { saving: true, message: undefined })
-  const outcome = await face.write({
-    protocol: PROTOCOL, sessionId: state.sessionId, path: state.path, text: model.getValue(), baseVersion,
-  })
-  if (outcome.ok) {
-    documents.markSaved(tabId, outcome.version, alternativeVersionId)
-    return outcome.version
-  }
-  if (outcome.code === 'stale-version' && 'currentVersion' in outcome) {
-    documents.update(tabId, { saving: false, conflict: { kind: 'stale', currentVersion: outcome.currentVersion } })
-  } else if ('message' in outcome) {
-    face.logger.warn('dsh-cursor-edit-ui: 保存 %s 失败（%s）：%s', state.path, outcome.code, outcome.message)
-    documents.update(tabId, { saving: false, message: outcome.message })
-  }
-  return undefined
 }
 
 function EditorBody(props: DocumentBodyProps & { readonly face: EditorFace }): ReactNode {
@@ -120,7 +89,7 @@ function EditorBody(props: DocumentBodyProps & { readonly face: EditorFace }): R
   }, [absolutePath, api, documents, face, revision, sessionId, t, tab.id])
 
   const save = useCallback((force: boolean) => {
-    void saveTab(face, tab.id, force).then((version) => {
+    void saveDocument(face, tab.id, force).then((version) => {
       if (version !== undefined) rendererOf(contentRef.current)?.loaded(version)
     })
   }, [face, tab.id])
