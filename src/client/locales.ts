@@ -27,6 +27,8 @@ export const zh: Record<string, string> = {
   'explorer.truncated': '条目太多，只显示了前一部分',
   'explorer.loading': '正在读取…',
   'explorer.loadFailed': '读取目录失败：{message}',
+  'tabs.close': '关闭',
+  'editor.save': '保存',
 }
 
 export const en: Record<string, string> = {
@@ -56,4 +58,6 @@ export const en: Record<string, string> = {
   'explorer.truncated': 'Too many entries; only the first ones are shown',
   'explorer.loading': 'Loading…',
   'explorer.loadFailed': 'Failed to list folder: {message}',
+  'tabs.close': 'Close',
+  'editor.save': 'Save',
 }

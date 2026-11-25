@@ -4,14 +4,17 @@ import { Documents } from './editor/documents.ts'
 import { createEditorBody } from './editor/EditorBody.tsx'
 import { createFileTree } from './explorer/FileTree.tsx'
 import { MonacoRuntime, monacoLocaleFor } from './editor/runtime.ts'
-import { readText, writeText } from './editor/source.ts'
+import { readText, writeText, type ReadOutcome } from './editor/source.ts'
+import { createWorkbenchEditor } from './editor/WorkbenchEditor.tsx'
 import { en, LOCALE_NAMESPACE, zh } from './locales.ts'
 import { installOverlayVars } from './overlay-vars.ts'
 import { LayoutStore } from './shell/layout.ts'
 import { CurrentSession } from './shell/current-session.ts'
 import { createModeBar } from './shell/ModeBar.tsx'
+import { createOpenFile } from './shell/open-file.ts'
 import { createSessionWatch } from './shell/SessionWatch.tsx'
 import { installShellStyles } from './shell/styles.ts'
+import { WorkbenchTabs } from './shell/tabs.ts'
 import { createWorkbench } from './shell/Workbench.tsx'
 import { installStyles } from './styles.ts'
 import type { PlatformContext } from './types.ts'
@@ -52,10 +55,19 @@ export function apply(ctx: Context): void {
 
   const layout = new LayoutStore()
   const session = new CurrentSession()
+  const tabs = new WorkbenchTabs()
+  const read = (sessionId: string, path: string, signal: AbortSignal): Promise<ReadOutcome> =>
+    readText(platform.remote.workspaceFiles, t, sessionId, path, signal)
+  const openFile = createOpenFile({ load: () => runtime.load(), read, documents, tabs })
+  const Editor = createWorkbenchEditor({
+    documents, runtime, tabs, t, themeId, wrap: true, logger: platform.logger,
+    write: request => writeText(platform.connection, t, request),
+    reopen: (sessionId, path) => { void openFile(sessionId, path) },
+  })
   const FileTree = createFileTree({
     files: platform.remote.workspaceFiles,
     t,
-    onOpen: (sessionId, path) => { platform.logger.info('dsh-cursor-edit-ui: open %s in %s', path, sessionId) },
+    onOpen: (sessionId, path) => { void openFile(sessionId, path) },
   })
   platform.effect(installShellStyles, 'dsh-cursor-edit-ui: shell styles')
   platform.effect(() => platform.slots.inject('shell.overlay', () => platform.slots.register(
@@ -66,9 +78,9 @@ export function apply(ctx: Context): void {
     { name: 'shell.overlay', id: 'creator-ui-workbench', order: 10, label: 'creator UI' },
     createWorkbench(layout, t, {
       session,
-      editor: null,
+      editor: <Editor />,
       explorer: (sessionId, root) => <FileTree sessionId={sessionId} root={root} />,
-      onSession: () => {},
+      onSession: (sessionId) => { tabs.setSession(sessionId) },
     }),
   )), 'dsh-cursor-edit-ui: workbench')
   platform.effect(() => platform.slots.inject('conversation.input.overlay', () => platform.slots.register(
@@ -92,7 +104,7 @@ export function apply(ctx: Context): void {
       runtime,
       t,
       logger: platform.logger,
-      read: (sessionId, path, signal) => readText(platform.remote.workspaceFiles, t, sessionId, path, signal),
+      read,
       write: request => writeText(platform.connection, t, request),
       themeId,
     }),
