@@ -1,8 +1,10 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { HostServices } from './host-types.ts'
+import type { HostServices, SettingsServiceLike } from './host-types.ts'
 import { monacoVsRoot, registerAssetRoute } from './routes/assets.ts'
 import { EditRemoteService } from './routes/write.ts'
 import { PLUGIN_NAME, REMOTE_NAMESPACE } from './shared/protocol.ts'
+
+export { Config } from './config.ts'
 
 export const name = PLUGIN_NAME
 
@@ -18,4 +20,10 @@ export function apply(ctx: Context): void {
     const dispose = services.root.reflect.provide(REMOTE_NAMESPACE, new EditRemoteService(services))
     return () => { void Promise.resolve(dispose()).catch(() => {}) }
   }, 'dsh-cursor-edit-ui: remote service')
+
+  // 配置值由界面部分经 configForms 读取；设置服务缺席时插件照常运行。
+  ctx.inject(['settings'], (child) => {
+    const settings = (child as unknown as { readonly settings: SettingsServiceLike }).settings
+    child.effect(() => settings.configure({ auto: false }, ctx.fiber), 'dsh-cursor-edit-ui: own settings page')
+  })
 }

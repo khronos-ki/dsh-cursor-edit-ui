@@ -85,6 +85,11 @@ export interface LoggerLike {
   warn(format: unknown, ...params: unknown[]): void
 }
 
+/** 只用来声明「本插件自带设置页」：`auto: false` 让将来按 schema 自动出表单的客户端不再重复画一份。 */
+export interface SettingsServiceLike {
+  configure(policy: { readonly auto: boolean }, fiber: unknown): () => void
+}
+
 export interface HostServices {
   readonly webServer: WebServerLike
   readonly fs: HostFsLike

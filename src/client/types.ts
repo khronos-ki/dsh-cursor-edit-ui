@@ -5,6 +5,8 @@
  * dsh 升级时只核对这一个文件。
  */
 import type { ReactNode } from 'react'
+import type { ThemeFontsLike } from './editor/appearance.ts'
+import type { OverlayEntryLike } from './shell/code-ui-notice.ts'
 
 export type Disposable = () => void
 
@@ -22,7 +24,8 @@ export interface LocaleService {
 }
 
 export interface ThemeService {
-  getTheme(): { readonly active: { readonly colorScheme: 'light' | 'dark' } }
+  /** 字号、字体变了也发 `theme/change`。 */
+  getTheme(): ThemeFontsLike & { readonly active: { readonly colorScheme: 'light' | 'dark' } }
 }
 
 export interface SlotService {
@@ -35,6 +38,10 @@ export interface SlotService {
     readonly locale?: string
   }, component: unknown): Disposable
   inject(slot: string, callback: () => Disposable): Disposable
+  /** 插槽注册表的只读视图；`registrant` 是注册者的插件名。 */
+  entries(slot: string): readonly OverlayEntryLike[]
+  /** 注册变化通知（dsh 自己按微任务合批）。 */
+  subscribe(slot: string, listener: () => void): Disposable
 }
 
 export interface DocumentPreviews {
@@ -103,6 +110,8 @@ export interface PlatformContext {
   readonly logger: PlatformLogger
   on(event: 'theme/change', listener: () => void): Disposable
   effect(callback: () => Disposable | void, label: string): Disposable
+  /** 可选服务：到位时在子 Context 里跑回调，服务离开时子 Context 一起卸下。 */
+  inject(deps: readonly string[], callback: (scope: PlatformContext) => void): unknown
 }
 
 /** `loading: 'renderer'` 时平台交给正文的内容句柄；正文自己读文件。 */

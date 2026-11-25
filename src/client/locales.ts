@@ -1,3 +1,5 @@
+import { EDITOR_CONFIG_DESCRIPTIONS } from '../shared/editor-config.ts'
+
 export const LOCALE_NAMESPACE = 'dshCursorEditUi'
 
 export const zh: Record<string, string> = {
@@ -35,6 +37,20 @@ export const zh: Record<string, string> = {
   'preview.stale': '预览显示的是已保存的内容',
   'preview.loading': '正在读取…',
   'preview.imageFailed': '图片 {path} 读取失败：{message}',
+  'notice.codeUi': '检测到 code UI 插件也在启用，两者会叠在一起。请到「插件」页停用 dsh-code-ui。',
+  'notice.dismiss': '关闭',
+  'settings.title': '编辑器',
+  'settings.summary': '编辑器换行与字体',
+  'settings.wordWrap': '默认自动换行',
+  'settings.wordWrap.hint': EDITOR_CONFIG_DESCRIPTIONS.zh.wordWrap,
+  'settings.followDshFont': '字体与字号跟随 dsh',
+  'settings.followDshFont.hint': EDITOR_CONFIG_DESCRIPTIONS.zh.followDshFont,
+  'settings.save': '保存',
+  'settings.saving': '正在保存…',
+  'settings.saveFailed': 'dsh 没有接受这次修改，改动还留在这里，可以再试一次。',
+  'settings.readOnly': '当前 dsh 的设置是只读的。',
+  'settings.loading': '正在读取设置…',
+  'settings.unavailable': 'dsh 现在没有提供本插件的设置（后台部分可能没启用）。',
 }
 
 export const en: Record<string, string> = {
@@ -72,4 +88,18 @@ export const en: Record<string, string> = {
   'preview.stale': 'The preview shows the saved content',
   'preview.loading': 'Loading…',
   'preview.imageFailed': 'Could not read image {path}: {message}',
+  'notice.codeUi': 'The code UI plugin is also enabled, so the two overlap. Disable dsh-code-ui on the Plugins page.',
+  'notice.dismiss': 'Dismiss',
+  'settings.title': 'Editor',
+  'settings.summary': 'Editor line wrapping and font',
+  'settings.wordWrap': 'Wrap lines by default',
+  'settings.wordWrap.hint': EDITOR_CONFIG_DESCRIPTIONS.en.wordWrap,
+  'settings.followDshFont': 'Follow the dsh font and size',
+  'settings.followDshFont.hint': EDITOR_CONFIG_DESCRIPTIONS.en.followDshFont,
+  'settings.save': 'Save',
+  'settings.saving': 'Saving…',
+  'settings.saveFailed': 'dsh did not accept the change; your edits are still here to retry.',
+  'settings.readOnly': 'Settings are read-only in this dsh.',
+  'settings.loading': 'Loading settings…',
+  'settings.unavailable': 'dsh is not serving this plugin’s settings right now (its host half may be off).',
 }

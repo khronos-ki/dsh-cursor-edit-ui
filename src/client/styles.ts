@@ -24,6 +24,17 @@ const STYLES = `
   cursor: pointer;
 }
 .dce-action:hover { background: var(--dsw-alias-bg-mask-1); }
+.cui-settings { display: flex; flex-direction: column; gap: 10px; font-family: var(--dsw-font-family); color: var(--dsw-alias-label-primary); }
+.cui-settings-title { margin: 0; font-size: 14px; font-weight: 600; }
+.cui-settings-row { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.cui-settings-check { flex: 0 0 auto; margin: 3px 0 0; accent-color: var(--dsw-alias-label-primary); cursor: inherit; }
+.cui-settings-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cui-settings-label { font-size: 13px; }
+.cui-settings-hint, .cui-settings-note { margin: 0; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.cui-settings-error { margin: 0; font-size: 12px; color: var(--dsw-alias-state-error-primary); }
+.cui-settings-actions { display: flex; justify-content: flex-end; }
+.cui-settings-save { padding: 4px 14px; }
+.cui-settings-save:disabled { cursor: default; opacity: 0.6; }
 .dce-overlay {
   position: absolute;
   inset: 0;

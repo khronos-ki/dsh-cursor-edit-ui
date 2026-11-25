@@ -5,6 +5,7 @@ import type { Translate, WorkspaceFilesRemote } from '../types.ts'
 import type { CloseGuard } from '../shell/close-guard.ts'
 import { CloseDialog } from '../shell/CloseDialog.tsx'
 import type { TabView, WorkbenchTabs } from '../shell/tabs.ts'
+import type { AppearanceStore } from './appearance.ts'
 import { isMarkdownPath, isPreviewShortcut } from './markdown.ts'
 import { MarkdownPreview } from './MarkdownPreview.tsx'
 import type { MonacoRuntime } from './runtime.ts'
@@ -25,7 +26,8 @@ export interface WorkbenchEditorDeps extends SaveDeps {
   readonly t: Translate
   /** 必须在 `editor.create` 之前定好主题，否则 Monaco 创建中途抛错。 */
   readonly themeId: () => string
-  readonly wrap: boolean
+  /** 换行与字体：插件页设置或 dsh 字体变了就地 `updateOptions`，不重建编辑器。 */
+  readonly appearance: AppearanceStore
   /** 冲突时「重新载入」：本地修改已丢弃，按绝对路径重读磁盘。 */
   readonly reopen: (sessionId: string, path: string) => void
 }
@@ -40,6 +42,7 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
     const state = useSyncExternalStore(documents.subscribe, readActive, readActive)
     const runtimeState = useSyncExternalStore(runtime.subscribe, runtime.getState, runtime.getState)
     const api = runtimeState.status === 'ready' ? runtimeState.api : undefined
+    const appearance = useSyncExternalStore(deps.appearance.subscribe, deps.appearance.getSnapshot, deps.appearance.getSnapshot)
     const activeTab = snap.tabs.find(tab => tab.key === active)
     const markdown = activeTab !== undefined && isMarkdownPath(activeTab.path)
     const previewing = markdown && activeTab.view === 'preview'
@@ -64,7 +67,7 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
       const editor = api.editor.create(host, {
         model: null,
         theme: deps.themeId(),
-        wordWrap: deps.wrap ? 'on' : 'off',
+        ...deps.appearance.getSnapshot(),
         automaticLayout: true,
         minimap: { enabled: false },
         scrollBeyondLastLine: false,
@@ -106,6 +109,8 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
     }, [api])
 
     useEffect(() => { markdownKeyRef.current?.set(markdown) }, [api, markdown])
+
+    useEffect(() => { editorRef.current?.updateOptions(appearance) }, [api, appearance])
 
     // 预览时 Monaco 只是隐藏：切回编辑把焦点还给它，撤销历史、光标、滚动都还在。
     const wasPreviewingRef = useRef(previewing)

@@ -1,5 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
+import { DEFAULT_EDITOR_CONFIG } from '../shared/editor-config.ts'
 import { ASSET_PREFIX, PLUGIN_NAME } from '../shared/protocol.ts'
+import { AppearanceStore, dshTextFont } from './editor/appearance.ts'
 import { Documents } from './editor/documents.ts'
 import { ExternalWatch } from './editor/external-watch.ts'
 import { createForwardBody } from './editor/forward.tsx'
@@ -10,7 +12,11 @@ import { readText, writeText, type ReadOutcome } from './editor/source.ts'
 import { createWorkbenchEditor } from './editor/WorkbenchEditor.tsx'
 import { en, LOCALE_NAMESPACE, zh } from './locales.ts'
 import { installOverlayVars } from './overlay-vars.ts'
+import { bindEditorConfig, type ConfigFormsLike } from './settings/config-form.ts'
+import { SettingsDraft } from './settings/settings-draft.ts'
+import { createSettingsPage } from './settings/SettingsPage.tsx'
 import { CloseGuard } from './shell/close-guard.ts'
+import { CodeUiNotice, codeUiRegistered } from './shell/code-ui-notice.ts'
 import { LayoutStore, whileCreator } from './shell/layout.ts'
 import { CurrentSession } from './shell/current-session.ts'
 import { createModeBar } from './shell/ModeBar.tsx'
@@ -47,6 +53,7 @@ export function apply(ctx: Context): void {
   const documents = new Documents()
   const runtime = new MonacoRuntime(ASSET_PREFIX.slice(0, -1), monacoLocaleFor(platform.locale.getLocale().active))
   const themeId = (): string => platform.theme.getTheme().active.colorScheme === 'dark' ? 'vs-dark' : 'vs'
+  const appearance = new AppearanceStore(DEFAULT_EDITOR_CONFIG, dshTextFont(platform.theme.getTheme()))
 
   platform.effect(installStyles, 'dsh-cursor-edit-ui: styles')
   platform.effect(() => platform.locale.register(LOCALE_NAMESPACE, { zh, en }), 'dsh-cursor-edit-ui: dictionaries')
@@ -61,7 +68,7 @@ export function apply(ctx: Context): void {
   const saveDeps: SaveDeps = { documents, logger: platform.logger, write: request => writeText(platform.connection, t, request) }
   const guard = new CloseGuard({ save: key => saveDocument(saveDeps, key, false), documents, tabs })
   const Editor = createWorkbenchEditor({
-    ...saveDeps, runtime, tabs, guard, t, themeId, wrap: true, read, files: platform.remote.workspaceFiles,
+    ...saveDeps, runtime, tabs, guard, t, themeId, appearance, read, files: platform.remote.workspaceFiles,
     reopen: (sessionId, path) => { void openFile(sessionId, path) },
   })
   platform.effect(() => {
@@ -79,6 +86,12 @@ export function apply(ctx: Context): void {
     onOpen: (sessionId, path) => { void openFile(sessionId, path) },
   })
   platform.effect(installShellStyles, 'dsh-cursor-edit-ui: shell styles')
+  // 进入 creator UI 时读一次插槽注册表；之后只跟 dsh 的注册变化通知，不碰 dsh 的 DOM。
+  const codeUi = new CodeUiNotice(() => codeUiRegistered(platform.slots.entries('shell.overlay')))
+  platform.effect(() => whileCreator(layout, () => {
+    codeUi.check()
+    return platform.slots.subscribe('shell.overlay', () => { codeUi.check() })
+  }), 'dsh-cursor-edit-ui: code UI coexistence while creator UI')
   platform.effect(() => platform.slots.inject('shell.overlay', () => platform.slots.register(
     { name: 'shell.overlay', id: 'creator-ui-mode-bar', order: 5, label: t('creator.bar') },
     createModeBar(layout, t),
@@ -90,6 +103,7 @@ export function apply(ctx: Context): void {
       editor: <Editor />,
       explorer: (sessionId, root) => <FileTree sessionId={sessionId} root={root} />,
       onSession: (sessionId) => { guard.dismiss(); tabs.setSession(sessionId) },
+      codeUi,
     }),
   )), 'dsh-cursor-edit-ui: workbench')
   platform.effect(() => platform.slots.inject('conversation.input.overlay', () => platform.slots.register(
@@ -115,9 +129,25 @@ export function apply(ctx: Context): void {
   }), 'dsh-cursor-edit-ui: forward while creator UI')
 
   platform.effect(() => platform.on('theme/change', () => {
+    appearance.setDshFont(dshTextFont(platform.theme.getTheme()))
     const state = runtime.getState()
     if (state.status === 'ready') state.api.editor.setTheme(themeId())
   }), 'dsh-cursor-edit-ui: theme sync')
+
+  // 设置命名空间是后台条目 id，插件页详情的键是包名；两者都等于 PLUGIN_NAME。
+  // configForms 缺席时编辑器用默认值照常工作。
+  platform.inject(['configForms'], (scope) => {
+    const forms = (scope as unknown as { readonly configForms: ConfigFormsLike }).configForms
+    const form = forms.get(PLUGIN_NAME)
+    scope.effect(() => bindEditorConfig(form, (config) => { appearance.setConfig(config) }), 'dsh-cursor-edit-ui: editor settings')
+    const draft = new SettingsDraft(form)
+    scope.effect(() => () => { draft.dispose() }, 'dsh-cursor-edit-ui: settings draft')
+    const SettingsPage = createSettingsPage(draft, t)
+    scope.effect(() => forms.whileServed([PLUGIN_NAME], () => scope.slots.inject('plugins.bundle.config', () => scope.slots.register(
+      { name: 'plugins.bundle.config', key: PLUGIN_NAME, label: PLUGIN_NAME, locale: LOCALE_NAMESPACE },
+      SettingsPage,
+    ))), 'dsh-cursor-edit-ui: plugins page settings')
+  })
 
   // Monaco 全页共享：卸载时必须释放 model，否则重新启用插件后会撞上重复 URI。
   platform.effect(() => () => { documents.disposeAll() }, 'dsh-cursor-edit-ui: model cleanup')

@@ -48,6 +48,33 @@ html[data-creator-ui="on"] [data-slot=root] [style*="grid-template-columns"][sty
   font-family: var(--dsw-font-family);
   font-size: 13px;
 }
+.cui-workbench[data-notice="true"] { grid-template-rows: auto minmax(0, 1fr); }
+.cui-coexist {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  font-size: 12px;
+  color: var(--dsw-alias-state-warn-primary);
+  background: var(--dsw-alias-bg-layer-2);
+}
+.cui-coexist-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.cui-coexist-close {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 4px;
+  padding: 0;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+.cui-coexist-close:hover { background: var(--dsw-alias-bg-mask-1); }
 .cui-grip { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 1; }
 .cui-grip:hover, .cui-divider:hover { background: var(--dsw-alias-bg-mask-1); }
 .cui-divider { cursor: col-resize; background: var(--dsw-alias-bg-layer-1); }
