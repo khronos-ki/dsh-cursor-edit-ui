@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import type * as Monaco from 'monaco-editor'
 import type { Translate, WorkspaceFilesRemote } from '../types.ts'
 import type { QuoteFeature } from '../quote/feature.ts'
+import type { ReviewFeature } from '../review/feature.ts'
 import type { CloseGuard } from '../shell/close-guard.ts'
 import { CloseDialog } from '../shell/CloseDialog.tsx'
 import type { TabView, WorkbenchTabs } from '../shell/tabs.ts'
@@ -33,6 +34,8 @@ export interface WorkbenchEditorDeps extends SaveDeps {
   readonly reopen: (sessionId: string, path: string) => void
   /** Add to Chat 浮钮与快捷键、「打开后选中范围」、引用提示。 */
   readonly quote: Pick<QuoteFeature, 'attach' | 'reveal' | 'notice'>
+  /** 审改动：块的显示与按钮、顶部计数条。 */
+  readonly review: Pick<ReviewFeature, 'attach' | 'Bar'>
 }
 
 const QUOTE_NOTICE_MS = 4000
@@ -105,8 +108,10 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
         },
       })
       const detachQuote = deps.quote.attach(editor, api)
+      const detachReview = deps.review.attach(editor, api)
       editorRef.current = editor
       return () => {
+        detachReview()
         detachQuote()
         const shown = shownRef.current
         if (shown !== undefined) documents.saveViewState(shown, editor.saveViewState())
@@ -220,6 +225,7 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
             ) : null}
           </div>
         )}
+        {previewing ? null : <deps.review.Bar active={active} />}
         {notice === undefined ? null : <div className="cui-notice">{notice}</div>}
         {conflict === undefined ? null : (
           <div className="dce-notice cui-conflict" data-tone="warn" data-kind={conflict.kind}>

@@ -13,6 +13,7 @@ import { createWorkbenchEditor } from './editor/WorkbenchEditor.tsx'
 import { en, LOCALE_NAMESPACE, zh } from './locales.ts'
 import { installOverlayVars } from './overlay-vars.ts'
 import { QuoteFeature } from './quote/feature.ts'
+import { ReviewFeature } from './review/feature.ts'
 import { bindEditorConfig, type ConfigFormsLike } from './settings/config-form.ts'
 import { SettingsDraft } from './settings/settings-draft.ts'
 import { createSettingsPage } from './settings/SettingsPage.tsx'
@@ -70,10 +71,13 @@ export function apply(ctx: Context): void {
   const guard = new CloseGuard({ save: key => saveDocument(saveDeps, key, false), documents, tabs })
   const quote = new QuoteFeature({ platform, t, tabs, documents, layout, openFile })
   quote.register()
+  const review = new ReviewFeature({ platform, t, tabs, documents, read, openFile, save: key => saveDocument(saveDeps, key, false) })
+  review.register()
   const Editor = createWorkbenchEditor({
     ...saveDeps, runtime, tabs, guard, t, themeId, appearance, read, files: platform.remote.workspaceFiles,
     reopen: (sessionId, path) => { void openFile(sessionId, path) },
     quote,
+    review,
   })
   platform.effect(() => {
     const watch = new ExternalWatch({

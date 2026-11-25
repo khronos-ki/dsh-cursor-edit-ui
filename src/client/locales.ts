@@ -57,6 +57,14 @@ export const zh: Record<string, string> = {
   'quote.noInput': '找不到当前会话的输入框',
   'quote.notFound': '文件里已找不到引用的原文，只打开了文件',
   'quote.header': '来自 `{path}` 第 {start}–{end} 行',
+  'review.count': '{n} 处改动',
+  'review.prev': '上一处',
+  'review.next': '下一处',
+  'review.acceptAll': '全部接受',
+  'review.rejectAll': '全部拒绝',
+  'review.accept': '接受',
+  'review.reject': '拒绝',
+  'review.conflict': '文件在别处被改过，已重新载入并重算改动，请再试一次。',
 }
 
 export const en: Record<string, string> = {
@@ -114,4 +122,12 @@ export const en: Record<string, string> = {
   'quote.noInput': 'No chat input found for the current session',
   'quote.notFound': 'The quoted text is no longer in the file; opened the file only',
   'quote.header': 'From `{path}` lines {start}–{end}',
+  'review.count': '{n} changes',
+  'review.prev': 'Previous',
+  'review.next': 'Next',
+  'review.acceptAll': 'Accept all',
+  'review.rejectAll': 'Reject all',
+  'review.accept': 'Accept',
+  'review.reject': 'Reject',
+  'review.conflict': 'The file changed elsewhere; it was reloaded and the changes recomputed. Try again.',
 }

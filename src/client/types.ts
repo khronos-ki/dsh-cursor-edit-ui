@@ -159,11 +159,13 @@ export type DocumentBody = (props: DocumentBodyProps) => ReactNode
 /** root 作用域的会话表；没有「当前会话」，当前会话见 shell/current-session.ts。 */
 export interface SessionsSnapshot {
   readonly byId: Readonly<Record<string, { readonly cwd?: string } | undefined>>
+  /** `pending` 时列表还没读完，`byId` 不全。 */
+  readonly phase?: 'pending' | 'ready'
 }
 
 /** `sessions` 服务：`scope(id)` 是会话作用域 Context，`conversation.input.for` 凭它找该会话的输入门面。 */
 export interface SessionsService {
-  readonly list: { getSnapshot(): SessionsSnapshot }
+  readonly list: { getSnapshot(): SessionsSnapshot; subscribe?(listener: () => void): Disposable }
   scope(sessionId: string): unknown
 }
 
@@ -201,6 +203,8 @@ export interface UserTextRuleLike<Data> {
 
 export interface UiConversationService {
   readonly userText: { register(rule: UserTextRuleLike<unknown>): Disposable }
+  /** 会话事件 → 轮次 / 步骤数据的定义（`ConversationNodeDefinition`）。 */
+  readonly events: { register(definition: object): Disposable }
 }
 
 /** 会话作用域插槽交给组件的标准属性里用到的部分。 */

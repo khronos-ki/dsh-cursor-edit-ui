@@ -92,6 +92,45 @@ const STYLES = `
 }
 .cui-quote-chip[data-interactive="true"] { cursor: pointer; }
 .cui-quote-chip[data-interactive="true"]:hover { background: var(--dsw-alias-bg-mask-1); }
+.cui-review-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+}
+.cui-review-dot { padding: 0 6px; color: var(--dsw-alias-label-secondary); }
+.cui-review-link {
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+.cui-review-link:hover { color: var(--dsw-alias-label-primary); }
+.cui-review-added { background: rgba(77, 107, 83, 0.14); }
+.cui-review-deleted { color: #8c4f4b; background: rgba(140, 79, 75, 0.12); }
+.cui-review-deleted[data-wrap="on"] { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cui-review-deleted[data-wrap="off"] { white-space: pre; overflow: hidden; }
+.cui-review-actions { text-align: right; pointer-events: none; }
+.cui-review-buttons { display: inline-flex; gap: 4px; padding: 1px 8px; pointer-events: auto; }
+.cui-review-button {
+  border: none;
+  border-radius: 4px;
+  padding: 0 8px;
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-3);
+  box-shadow: 0 1px 4px var(--dsw-alias-bg-mask-1);
+  cursor: pointer;
+}
+.cui-review-button:hover { background: var(--dsw-alias-bg-layer-2); }
 `
 
 /** 热重载时按归属标记替换旧样式，避免叠两份。 */

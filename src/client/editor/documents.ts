@@ -29,6 +29,16 @@ interface Entry {
   viewState: Monaco.editor.ICodeEditorViewState | null
 }
 
+/** 只把变了的一段以一次编辑替换进去，用户可以撤销回原来的版本。 */
+export function applyText(model: Monaco.editor.ITextModel, text: string): void {
+  const edit = minimalEdit(model.getValue(), text)
+  if (edit === undefined) return
+  const start = model.getPositionAt(edit.start)
+  const end = model.getPositionAt(edit.end)
+  const range = { startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column }
+  model.pushEditOperations([], [{ range, text: edit.text }], () => null)
+}
+
 function languageFor(api: MonacoApi, path: string): string {
   const name = path.replaceAll('\\', '/').split('/').pop()?.toLowerCase() ?? ''
   for (const language of api.languages.getLanguages()) {
@@ -47,6 +57,7 @@ function languageFor(api: MonacoApi, path: string): string {
 export class Documents {
   readonly #entries = new Map<string, Entry>()
   readonly #listeners = new Set<() => void>()
+  #applyingDisk: string | undefined
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener)
@@ -59,6 +70,11 @@ export class Documents {
 
   model(tabId: string): Monaco.editor.ITextModel | undefined {
     return this.#entries.get(tabId)?.model
+  }
+
+  /** 内容变化是不是正在载入磁盘内容（不是用户打字）。 */
+  isApplyingDisk(tabId: string): boolean {
+    return this.#applyingDisk === tabId
   }
 
   loadedRevision(tabId: string): number {
@@ -116,12 +132,11 @@ export class Documents {
       entry.model = model
     } else {
       const model = entry.model
-      const edit = minimalEdit(model.getValue(), text)
-      if (edit !== undefined) {
-        const start = model.getPositionAt(edit.start)
-        const end = model.getPositionAt(edit.end)
-        const range = { startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column }
-        model.pushEditOperations([], [{ range, text: edit.text }], () => null)
+      this.#applyingDisk = tabId
+      try {
+        applyText(model, text)
+      } finally {
+        this.#applyingDisk = undefined
       }
     }
     entry.savedAlternativeVersionId = entry.model.getAlternativeVersionId()
