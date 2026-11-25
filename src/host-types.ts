@@ -28,6 +28,8 @@ export type FsWriteIntentLike =
 export interface SandboxExecutionPolicyLike {
   readonly mode: 'read-only' | 'workspace-write' | 'danger-full-access'
   readonly workspaceRoot: string
+  /** `workspace-write` 下额外可写的目录。 */
+  readonly additionalWritableRoots?: readonly string[]
 }
 
 export interface SessionLike {

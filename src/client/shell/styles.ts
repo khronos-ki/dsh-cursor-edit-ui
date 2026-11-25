@@ -182,14 +182,31 @@ html[data-creator-ui="on"] [data-slot=root] [style*="grid-template-columns"][sty
 .cui-dialog-actions .dce-action:hover:not(:disabled) { background: var(--dsw-alias-bg-mask-1); }
 .cui-dialog-actions .dce-action:disabled { cursor: default; opacity: 0.6; }
 .cui-notice { padding: 6px 12px; font-size: 12px; color: var(--dsw-alias-state-error-primary); background: var(--dsw-alias-bg-layer-2); }
-.cui-tree { flex: 1 1 auto; overflow: auto; padding: 4px 0; }
+.cui-explorer-bar { display: flex; justify-content: flex-end; padding: 4px 6px 0; }
+.cui-explorer-toggle {
+  border: none;
+  border-radius: var(--dsw-radius-md, 6px);
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+  background: transparent;
+  cursor: pointer;
+}
+.cui-explorer-toggle:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.cui-explorer-toggle[data-active="true"] { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-active); }
+.cui-tree { flex: 1 1 auto; overflow: hidden auto; padding: 4px 6px; user-select: none; outline: none; }
+.cui-tree[data-drop="true"] { background: var(--dsw-alias-interactive-bg-hover); }
 .cui-row {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  box-sizing: border-box;
   width: 100%;
-  padding: 2px 8px;
+  min-width: 0;
+  padding: 5px 10px;
   border: none;
+  border-radius: var(--dsw-radius-md, 6px);
   font: inherit;
   text-align: left;
   color: var(--dsw-alias-label-primary);
@@ -197,9 +214,31 @@ html[data-creator-ui="on"] [data-slot=root] [style*="grid-template-columns"][sty
   cursor: pointer;
   white-space: nowrap;
 }
-.cui-row:hover { background: var(--dsw-alias-bg-mask-1); }
-.cui-row[data-selected="true"] { background: var(--dsw-alias-bg-document-selection); }
-.cui-row-hint { padding: 2px 8px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.cui-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.cui-row[data-current="true"] { background: var(--dsw-alias-interactive-bg-active); }
+.cui-row[data-selected="true"], .cui-row[data-drop="true"] { background: var(--dsw-alias-bg-document-selection); }
+.cui-row[data-hidden="true"] { color: var(--dsw-alias-label-secondary); }
+.cui-row-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cui-row-dot { flex: 0 0 auto; font-size: 10px; color: var(--dsw-alias-label-secondary); }
+.cui-icon { flex: 0 0 auto; }
+.cui-icon-folder { color: var(--dsw-alias-label-tertiary); }
+.cui-row-edit { cursor: default; }
+.cui-row-edit:hover { background: transparent; }
+.cui-row-input {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  padding: 0 4px;
+  border: none;
+  border-radius: 4px;
+  font: inherit;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+  outline: 1px solid var(--dsw-alias-border-l2);
+}
+.cui-row-hint { padding: 3px 10px; font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+.cui-explorer-notice { overflow-wrap: anywhere; }
+.cui-dialog-hint { font-size: 12px; color: var(--dsw-alias-label-secondary); }
 `
 
 /** 静态样式：写一次，不随 dsh 变化重算。热重载时按归属标记替换。 */

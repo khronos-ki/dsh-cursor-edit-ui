@@ -1,4 +1,6 @@
 import type { WorkspaceDirectoryEntry } from '../types.ts'
+import { EMPTY_SELECTION, remapSelection, type Selection } from './selection.ts'
+import { isHiddenName, isWithin, remapKey } from './tree-paths.ts'
 
 export type Children =
   | { readonly status: 'loading' }
@@ -12,6 +14,7 @@ export interface TreeRow {
   readonly type: WorkspaceDirectoryEntry['type']
   readonly depth: number
   readonly expanded: boolean
+  readonly hidden: boolean
 }
 
 export function joinPath(dir: string, name: string): string {
@@ -34,11 +37,18 @@ export function sortEntries(entries: readonly WorkspaceDirectoryEntry[]): Worksp
   })
 }
 
+function remapKeys<V>(map: Map<string, V>, from: string, to: string): Map<string, V> {
+  const out = new Map<string, V>()
+  for (const [key, value] of map) if (!isWithin(key, from)) out.set(key, value)
+  for (const [key, value] of map) if (isWithin(key, from)) out.set(remapKey(key, from, to), value)
+  return out
+}
+
 export class TreeModel {
   #version = 0
   #children = new Map<string, Children>()
   #expanded = new Set<string>()
-  #selected: string | undefined
+  #selection: Selection = EMPTY_SELECTION
   readonly #listeners = new Set<() => void>()
 
   readonly getSnapshot = (): number => this.#version
@@ -51,7 +61,7 @@ export class TreeModel {
   reset(): void {
     this.#children = new Map()
     this.#expanded = new Set()
-    this.#selected = undefined
+    this.#selection = EMPTY_SELECTION
     this.#emit()
   }
 
@@ -77,24 +87,54 @@ export class TreeModel {
     return open
   }
 
-  select(path: string): void {
-    this.#selected = path
+  expand(dir: string): void {
+    if (dir === '' || this.#expanded.has(dir)) return
+    this.#expanded.add(dir)
     this.#emit()
   }
 
-  selected(): string | undefined {
-    return this.#selected
+  /** 已展开、且已读过的目录（含根）；文件操作后按它们重读。 */
+  loadedDirs(): string[] {
+    return ['', ...this.#expanded].filter(dir => this.#children.has(dir))
   }
 
-  rows(): TreeRow[] {
+  /** 文件或文件夹改名 / 移走：展开状态、已读的子项、选择都换到新键下。 */
+  remap(from: string, to: string): void {
+    this.#children = remapKeys(this.#children, from, to)
+    this.#expanded = new Set([...this.#expanded].map(key => remapKey(key, from, to)))
+    this.#selection = remapSelection(this.#selection, key => remapKey(key, from, to))
+    this.#emit()
+  }
+
+  /** 删掉的项：连同下面的展开状态、子项与选择一起忘掉。 */
+  forget(key: string): void {
+    for (const dir of [...this.#children.keys()]) if (isWithin(dir, key)) this.#children.delete(dir)
+    for (const dir of [...this.#expanded]) if (isWithin(dir, key)) this.#expanded.delete(dir)
+    this.#selection = remapSelection(this.#selection, item => isWithin(item, key) ? undefined : item)
+    this.#emit()
+  }
+
+  selection(): Selection {
+    return this.#selection
+  }
+
+  setSelection(selection: Selection): void {
+    if (selection === this.#selection) return
+    this.#selection = selection
+    this.#emit()
+  }
+
+  rows(showHidden = true): TreeRow[] {
     const out: TreeRow[] = []
     const walk = (dir: string, depth: number): void => {
       const node = this.#children.get(dir)
       if (node?.status !== 'ready') return
       for (const entry of sortEntries(node.entries)) {
+        const hidden = isHiddenName(entry.name)
+        if (hidden && !showHidden) continue
         const path = joinPath(dir, entry.name)
         const expanded = entry.type === 'directory' && this.#expanded.has(path)
-        out.push({ path, name: entry.name, type: entry.type, depth, expanded })
+        out.push({ path, name: entry.name, type: entry.type, depth, expanded, hidden })
         if (expanded) walk(path, depth + 1)
       }
     }

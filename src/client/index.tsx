@@ -6,7 +6,11 @@ import { Documents } from './editor/documents.ts'
 import { ExternalWatch } from './editor/external-watch.ts'
 import { createForwardBody } from './editor/forward.tsx'
 import { saveDocument, type SaveDeps } from './editor/save.ts'
+import { ExplorerController } from './explorer/controller.ts'
 import { createFileTree } from './explorer/FileTree.tsx'
+import { fsCall } from './explorer/fs-client.ts'
+import { MENU_KIND, menuActions, type ContextMenusLike } from './explorer/menu.ts'
+import { ExplorerPrefs } from './explorer/prefs.ts'
 import { MonacoRuntime, monacoLocaleFor } from './editor/runtime.ts'
 import { readText, writeText, type ReadOutcome } from './editor/source.ts'
 import { createWorkbenchEditor } from './editor/WorkbenchEditor.tsx'
@@ -22,6 +26,7 @@ import { CodeUiNotice, codeUiRegistered } from './shell/code-ui-notice.ts'
 import { LayoutStore, whileCreator } from './shell/layout.ts'
 import { CurrentSession } from './shell/current-session.ts'
 import { createModeBar } from './shell/ModeBar.tsx'
+import { FsFollow } from './shell/follow-fs.ts'
 import { createOpenFile } from './shell/open-file.ts'
 import { createSessionWatch } from './shell/SessionWatch.tsx'
 import { installShellStyles } from './shell/styles.ts'
@@ -88,10 +93,35 @@ export function apply(ctx: Context): void {
     const stop = tabs.subscribe(() => { watch.sync(tabs.getSnapshot().tabs) })
     return () => { stop(); watch.dispose() }
   }, 'dsh-cursor-edit-ui: external changes of open tabs')
-  const FileTree = createFileTree({
-    files: platform.remote.workspaceFiles,
+  const follow = new FsFollow({ tabs, documents, read, load: () => runtime.load() })
+  const explorer = new ExplorerController({
+    list: (sessionId, path, signal) => platform.remote.workspaceFiles.list(sessionId, path, signal),
+    fs: call => fsCall(platform.connection, call),
+    follow,
+    open: (sessionId, path) => { void openFile(sessionId, path) },
     t,
-    onOpen: (sessionId, path) => { void openFile(sessionId, path) },
+  })
+  let contextMenus: ContextMenusLike | undefined
+  platform.inject(['contextMenus'], (scope) => {
+    const menus = (scope as unknown as { readonly contextMenus: ContextMenusLike }).contextMenus
+    scope.effect(() => {
+      contextMenus = menus
+      const unregister = menus.register({
+        id: 'dsh-cursor-edit-ui.explorer.actions',
+        target: MENU_KIND,
+        order: 100,
+        resolve: target => menuActions(explorer, t, target),
+      })
+      return () => { unregister(); contextMenus = undefined }
+    }, 'dsh-cursor-edit-ui: explorer context menu')
+  })
+  const FileTree = createFileTree({
+    controller: explorer,
+    prefs: new ExplorerPrefs(),
+    tabs,
+    documents,
+    t,
+    openMenu: (target, point) => { contextMenus?.open({ kind: MENU_KIND, value: target }, point) },
   })
   platform.effect(installShellStyles, 'dsh-cursor-edit-ui: shell styles')
   // 进入 creator UI 时读一次插槽注册表；之后只跟 dsh 的注册变化通知，不碰 dsh 的 DOM。

@@ -16,7 +16,7 @@ export default defineConfig({
   clean: false,
   dts: false,
   sourcemap: false,
-  deps: { neverBundle: ['react', 'react/jsx-runtime'], alwaysBundle: ['marked'] },
+  deps: { neverBundle: ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'], alwaysBundle: ['marked'] },
   outExtensions: () => ({ js: '.js' }),
   outputOptions: {
     banner: `window.__ModuleLoader__.load({\n\tid: ${JSON.stringify(name)},\n\tfactory: (require) => {\n\t\tvar module = { exports: {} };\n\t\tvar exports = module.exports;`,

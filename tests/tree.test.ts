@@ -41,16 +41,56 @@ test('拍平成行：只展开的目录才露出子项，深度递增', () => {
 test('换会话 reset：展开、子项、选中全部清掉', () => {
   const tree = new TreeModel()
   tree.setChildren('', { status: 'ready', truncated: false, entries: [{ name: 'a.md', type: 'file' }] })
-  tree.select('a.md')
+  tree.setSelection({ items: ['a.md'], anchor: 'a.md' })
   tree.reset()
   assert.equal(tree.children(''), undefined)
-  assert.equal(tree.selected(), undefined)
+  assert.deepEqual(tree.selection(), { items: [], anchor: undefined })
   assert.deepEqual(tree.rows(), [])
 })
 
 test('每次变化版本号递增，供 useSyncExternalStore 比较', () => {
   const tree = new TreeModel()
   const before = tree.getSnapshot()
-  tree.select('x')
+  tree.setSelection({ items: ['x'], anchor: 'x' })
   assert.notEqual(tree.getSnapshot(), before)
+})
+
+function sample(): TreeModel {
+  const tree = new TreeModel()
+  tree.setChildren('', { status: 'ready', truncated: false, entries: [
+    { name: 'vol', type: 'directory' }, { name: '.git', type: 'directory' }, { name: '.env', type: 'file' }, { name: 'a.md', type: 'file' },
+  ] })
+  tree.setChildren('vol', { status: 'ready', truncated: false, entries: [{ name: 'ch', type: 'directory' }] })
+  tree.setChildren('vol/ch', { status: 'ready', truncated: false, entries: [{ name: '1.md', type: 'file' }] })
+  tree.toggle('vol')
+  tree.toggle('vol/ch')
+  return tree
+}
+
+test('隐藏文件：关掉时不出现，打开时标成 hidden', () => {
+  const tree = sample()
+  assert.deepEqual(tree.rows(false).map(r => r.path), ['vol', 'vol/ch', 'vol/ch/1.md', 'a.md'])
+  const shown = tree.rows(true)
+  assert.deepEqual(shown.filter(r => r.hidden).map(r => r.path), ['.git', '.env'])
+})
+
+test('文件夹改名：展开状态、子项、选择都换到新键', () => {
+  const tree = sample()
+  tree.setSelection({ items: ['vol/ch/1.md', 'a.md'], anchor: 'vol/ch' })
+  tree.remap('vol', 'book')
+  assert.equal(tree.isExpanded('book/ch'), true)
+  assert.equal(tree.isExpanded('vol'), false)
+  assert.equal(tree.children('book/ch')?.status, 'ready')
+  assert.deepEqual(tree.selection(), { items: ['book/ch/1.md', 'a.md'], anchor: 'book/ch' })
+})
+
+test('删掉的文件夹连同子项、展开、选择一起忘掉；已读目录列表跟着变', () => {
+  const tree = sample()
+  tree.setSelection({ items: ['vol/ch/1.md', 'a.md'], anchor: 'vol/ch/1.md' })
+  assert.deepEqual(tree.loadedDirs().sort(), ['', 'vol', 'vol/ch'])
+  tree.forget('vol')
+  assert.equal(tree.children('vol/ch'), undefined)
+  assert.equal(tree.isExpanded('vol'), false)
+  assert.deepEqual(tree.selection(), { items: ['a.md'], anchor: undefined })
+  assert.deepEqual(tree.loadedDirs(), [''])
 })

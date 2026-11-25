@@ -82,6 +82,26 @@ export class WorkbenchTabs {
     this.#emit()
   }
 
+  /**
+   * 文件被改名 / 移走：标签留在原位、视图与「当前」不变，换到新路径。只改当前会话的标签。
+   * @returns 新标签 key；没有这个标签时为 `undefined`。
+   */
+  retarget(key: string, path: string): string | undefined {
+    const entry = this.#current()
+    const index = entry?.tabs.findIndex(tab => tab.key === key) ?? -1
+    const tab = entry?.tabs[index]
+    if (entry === undefined || tab === undefined) return undefined
+    const next = tabKey(tab.sessionId, path)
+    if (next !== key && entry.tabs.some(other => other.key === next)) {
+      this.close(key)
+      return next
+    }
+    entry.tabs[index] = { ...tab, key: next, path, title: titleOf(path) }
+    if (entry.active === key) entry.active = next
+    this.#emit()
+    return next
+  }
+
   close(key: string): void {
     const entry = this.#current()
     if (entry === undefined) return

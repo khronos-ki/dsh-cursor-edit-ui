@@ -2,6 +2,7 @@ import * as nodePath from 'node:path'
 import { bindTypertRemote, Remote, RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { FsTargetLike, HostServices } from '../host-types.ts'
 import { containedPath } from '../shared/paths.ts'
+import { runFsOp } from './fs-ops.ts'
 import {
   MAX_WRITE_BYTES,
   parseWriteRequest,
@@ -11,15 +12,16 @@ import {
   type WriteResult,
 } from '../shared/protocol.ts'
 
+// dsh 客户端只接受对象 details（`undefined` 会被当成坏响应，界面只拿到 transport 错误）。
 declare module '@deepseek-ai/dsh-typert-protocol/types' {
   interface RemoteErrorDetailsMap {
-    'bad-request': undefined
-    'sandbox': undefined
+    'bad-request': {}
+    'sandbox': {}
     'stale-version': StaleVersionDetails
-    'not-found': undefined
-    'not-regular-file': undefined
-    'too-large': undefined
-    'write-failed': undefined
+    'not-found': {}
+    'not-regular-file': {}
+    'too-large': {}
+    'write-failed': {}
   }
 }
 
@@ -39,7 +41,7 @@ function fsCodeOf(error: unknown): string | undefined {
 }
 
 function fail(code: Exclude<WriteFailureCode, 'stale-version'>, message: string): RemoteError {
-  return new RemoteError(code, message, undefined)
+  return new RemoteError(code, message, {})
 }
 
 /**
@@ -99,5 +101,10 @@ export class EditRemoteService {
       const details: StaleVersionDetails = { currentVersion: current?.version }
       throw new RemoteError(code, message, details)
     }
+  }
+
+  @Remote('fs')
+  async fs(args: unknown): Promise<void> {
+    await runFsOp(this.#services, args)
   }
 }

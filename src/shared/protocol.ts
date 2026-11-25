@@ -45,6 +45,45 @@ function nonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value !== ''
 }
 
+export const FS_ENDPOINT = `${REMOTE_NAMESPACE}/fs`
+
+export type FsOp = 'create' | 'mkdir' | 'rename' | 'move' | 'delete'
+
+const FS_OPS: readonly FsOp[] = ['create', 'mkdir', 'rename', 'move', 'delete']
+
+/**
+ * dsh 后台的文件服务没有回收站，Node 也没有：删除是永久的。
+ * 界面的删除确认按它选文案；以后后台能进回收站时改这里。
+ */
+export const FS_DELETE_TO_TRASH = false
+
+export interface FsRequest {
+  readonly protocol: typeof PROTOCOL
+  readonly sessionId: string
+  readonly op: FsOp
+  /** 宿主上的绝对路径，或相对会话工作目录的路径。 */
+  readonly path: string
+  /** `rename` / `move` 的目标完整路径，规则同 `path`。 */
+  readonly to?: string
+}
+
+export type FsFailureCode = 'bad-request' | 'exists' | 'sandbox' | 'not-found' | 'fs-failed'
+
+export function parseFsRequest(value: unknown): Parsed<FsRequest> {
+  if (typeof value !== 'object' || value === null) return { ok: false, message: 'request must be an object' }
+  const { protocol, sessionId, op, path, to } = value as Record<string, unknown>
+  if (protocol !== PROTOCOL) {
+    return { ok: false, message: `protocol ${String(protocol)} is not supported (expected ${String(PROTOCOL)}); reload the page` }
+  }
+  if (!nonEmptyString(sessionId)) return { ok: false, message: 'sessionId must be a non-empty string' }
+  if (!FS_OPS.includes(op as FsOp)) return { ok: false, message: `op must be one of ${FS_OPS.join(', ')}` }
+  if (!nonEmptyString(path)) return { ok: false, message: 'path must be a non-empty string' }
+  const fsOp = op as FsOp
+  if (fsOp !== 'rename' && fsOp !== 'move') return { ok: true, value: { protocol, sessionId, op: fsOp, path } }
+  if (!nonEmptyString(to)) return { ok: false, message: `${fsOp} needs a non-empty "to"` }
+  return { ok: true, value: { protocol, sessionId, op: fsOp, path, to } }
+}
+
 export function parseWriteRequest(value: unknown): Parsed<WriteRequest> {
   if (typeof value !== 'object' || value === null) return { ok: false, message: 'request must be an object' }
   const { protocol, sessionId, path, text, baseVersion } = value as Record<string, unknown>
