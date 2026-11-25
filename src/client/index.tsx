@@ -8,7 +8,9 @@ import { readText, writeText } from './editor/source.ts'
 import { en, LOCALE_NAMESPACE, zh } from './locales.ts'
 import { installOverlayVars } from './overlay-vars.ts'
 import { LayoutStore } from './shell/layout.ts'
+import { CurrentSession } from './shell/current-session.ts'
 import { createModeBar } from './shell/ModeBar.tsx'
+import { createSessionWatch } from './shell/SessionWatch.tsx'
 import { installShellStyles } from './shell/styles.ts'
 import { createWorkbench } from './shell/Workbench.tsx'
 import { installStyles } from './styles.ts'
@@ -49,6 +51,7 @@ export function apply(ctx: Context): void {
   platform.effect(() => platform.locale.register(LOCALE_NAMESPACE, { zh, en }), 'dsh-cursor-edit-ui: dictionaries')
 
   const layout = new LayoutStore()
+  const session = new CurrentSession()
   const FileTree = createFileTree({
     files: platform.remote.workspaceFiles,
     t,
@@ -62,11 +65,16 @@ export function apply(ctx: Context): void {
   platform.effect(() => platform.slots.inject('shell.overlay', () => platform.slots.register(
     { name: 'shell.overlay', id: 'creator-ui-workbench', order: 10, label: 'creator UI' },
     createWorkbench(layout, t, {
+      session,
       editor: null,
       explorer: (sessionId, root) => <FileTree sessionId={sessionId} root={root} />,
       onSession: () => {},
     }),
   )), 'dsh-cursor-edit-ui: workbench')
+  platform.effect(() => platform.slots.inject('conversation.input.overlay', () => platform.slots.register(
+    { name: 'conversation.input.overlay', id: 'creator-ui-session-watch', order: 999, label: '' },
+    createSessionWatch(session),
+  )), 'dsh-cursor-edit-ui: session watch')
 
   platform.effect(() => platform.documentPreviews.register({
     id: VIEWER_ID,

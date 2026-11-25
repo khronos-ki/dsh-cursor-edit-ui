@@ -132,12 +132,12 @@ export interface DocumentBodyProps {
 
 export type DocumentBody = (props: DocumentBodyProps) => ReactNode
 
+/** root 作用域的会话表；没有「当前会话」，当前会话见 shell/current-session.ts。 */
 export interface SessionsSnapshot {
-  readonly current: string | undefined
   readonly byId: Readonly<Record<string, { readonly cwd?: string } | undefined>>
 }
 
-/** `shell.overlay` 插槽交给组件的属性；`dsh-code-ui` 用 `useSessions(s => s.current)` 取当前会话。 */
+/** `shell.overlay` 插槽（root 作用域）交给组件的标准属性。 */
 export interface ShellOverlayProps {
   readonly useSessions?: <T>(select: (snapshot: SessionsSnapshot) => T) => T
 }

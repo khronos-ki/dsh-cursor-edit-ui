@@ -2,10 +2,12 @@ import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import type { ShellOverlayProps, Translate } from '../types.ts'
 import { splitFromDrag, trackPointer, widthFromDrag } from './drag.ts'
+import type { CurrentSession } from './current-session.ts'
 import { applyHostLayout } from './host-dom.ts'
 import { clampWidth, type LayoutStore } from './layout.ts'
 
 export interface WorkbenchParts {
+  readonly session: CurrentSession
   readonly editor: ReactNode
   /** `root` 是会话工作目录（绝对路径）。 */
   readonly explorer: (sessionId: string | undefined, root: string | undefined) => ReactNode
@@ -15,7 +17,7 @@ export interface WorkbenchParts {
 export function createWorkbench(store: LayoutStore, t: Translate, parts: WorkbenchParts): (props: ShellOverlayProps) => ReactNode {
   return function CreatorWorkbench(props: ShellOverlayProps): ReactNode {
     const layout = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
-    const sessionId = props.useSessions?.(snapshot => snapshot.current)
+    const sessionId = useSyncExternalStore(parts.session.subscribe, parts.session.getSnapshot, parts.session.getSnapshot)
     const root = props.useSessions?.(snapshot => sessionId === undefined ? undefined : snapshot.byId[sessionId]?.cwd)
     const rootRef = useRef<HTMLDivElement | null>(null)
     const width = clampWidth(layout.width, window.innerWidth)
