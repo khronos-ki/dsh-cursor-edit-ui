@@ -8,7 +8,7 @@ export function createModeBar(store: LayoutStore, t: Translate): () => ReactNode
   return function CreatorModeBar(): ReactNode {
     const layout = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
     const position = layout.bar === undefined
-      ? { top: 'var(--dsh-frame-overlay-top, 8px)', left: 'calc(50% + 110px)' }
+      ? { top: '6px', left: 'calc(50% + 110px)' }
       : { top: `${String(layout.bar.y)}px`, left: `${String(layout.bar.x)}px` }
 
     const startDrag = (event: ReactPointerEvent<HTMLSpanElement>): void => {

@@ -20,6 +20,7 @@ html[data-creator-ui="on"] [data-slot=root] [style*="grid-template-columns"][sty
   background: var(--dsw-alias-bg-layer-3);
   box-shadow: 0 4px 16px var(--dsw-alias-bg-mask-1);
   user-select: none;
+  -webkit-app-region: no-drag;
 }
 .cui-modebar-grip { width: 10px; height: 18px; cursor: grab; opacity: 0.5; }
 .cui-mode {
