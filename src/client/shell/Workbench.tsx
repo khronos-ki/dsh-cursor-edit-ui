@@ -5,14 +5,19 @@ import type { CodeUiNotice } from './code-ui-notice.ts'
 import { splitFromDrag, trackPointer, widthFromDrag } from './drag.ts'
 import type { CurrentSession } from './current-session.ts'
 import { applyHostLayout } from './host-dom.ts'
-import { clampWidth, type LayoutStore } from './layout.ts'
+import { clampWidth, creatorActive, type LayoutStore } from './layout.ts'
+import { ModeToggle } from './ModeBar.tsx'
 
 export interface WorkbenchParts {
   readonly session: CurrentSession
   readonly editor: ReactNode
   /** `root` 是会话工作目录（绝对路径）。 */
   readonly explorer: (sessionId: string | undefined, root: string | undefined) => ReactNode
-  readonly onSession: (sessionId: string | undefined) => void
+  readonly onSession: (sessionId: string | undefined, meta: {
+    readonly blank: boolean
+    readonly known: boolean
+    readonly cwd: string | undefined
+  }) => void
   readonly codeUi: CodeUiNotice
 }
 
@@ -21,16 +26,20 @@ export function createWorkbench(store: LayoutStore, t: Translate, parts: Workben
     const layout = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
     const sessionId = useSyncExternalStore(parts.session.subscribe, parts.session.getSnapshot, parts.session.getSnapshot)
     const codeUi = useSyncExternalStore(parts.codeUi.subscribe, parts.codeUi.getSnapshot, parts.codeUi.getSnapshot)
-    const root = props.useSessions?.(snapshot => sessionId === undefined ? undefined : snapshot.byId[sessionId]?.cwd)
+    const info = props.useSessions?.(snapshot => sessionId === undefined ? undefined : snapshot.byId[sessionId])
+    const root = info?.cwd
+    const blank = info?.blank === true
+    const known = info !== undefined
     const rootRef = useRef<HTMLDivElement | null>(null)
     const width = clampWidth(layout.width, window.innerWidth)
 
-    useEffect(() => { parts.onSession(sessionId) }, [sessionId])
+    useEffect(() => { parts.onSession(sessionId, { blank, known, cwd: root }) }, [sessionId, blank, known, root])
 
-    // 只跟着我们自己的状态写一次 dsh DOM；卸载（停用插件）时还原。
-    useEffect(() => applyHostLayout(document, layout.mode, width), [layout.mode, width])
+    const active = creatorActive(layout.mode, sessionId)
+    // 只跟着我们自己的状态写一次 dsh DOM；卸载（停用插件）时还原。没有会话时按 dsh UI 让位。
+    useEffect(() => applyHostLayout(document, active ? 'creator' : 'dsh', width), [active, width])
 
-    if (layout.mode !== 'creator') return null
+    if (!active) return null
 
     const startResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
       const startX = event.clientX
@@ -50,9 +59,16 @@ export function createWorkbench(store: LayoutStore, t: Translate, parts: Workben
         (x) => { store.setSplit(splitFromDrag(x - box.left, box.width)) })
     }
 
-    const style = { '--cui-left': `${String(layout.split)}fr`, '--cui-right': `${String(1 - layout.split)}fr` } as CSSProperties
+    const style = {
+      '--cui-left': `${String(layout.split)}fr`,
+      '--cui-right': `${String(1 - layout.split)}fr`,
+      '--cui-split': `${String(layout.split * 100)}%`,
+    } as CSSProperties
     return (
       <div className="cui-workbench" ref={rootRef} style={style} data-notice={codeUi ? 'true' : 'false'}>
+        <div className="cui-panel-toggle">
+          <ModeToggle store={store} t={t} className="cui-header-toggle-float" />
+        </div>
         <div className="cui-grip" title={t('creator.grip')} onPointerDown={startResize} />
         {!codeUi ? null : (
           <div className="cui-coexist" role="status">

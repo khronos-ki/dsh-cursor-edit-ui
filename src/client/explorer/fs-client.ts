@@ -1,4 +1,4 @@
-import { FS_ENDPOINT, PROTOCOL, type FsOp } from '../../shared/protocol.ts'
+import { FS_ENDPOINT, PROTOCOL, REVEAL_ENDPOINT, type FsOp } from '../../shared/protocol.ts'
 import type { ConnectionService, Translate } from '../types.ts'
 
 export type FsOutcome =
@@ -22,9 +22,16 @@ export function fsFailureText(t: Translate, code: string, name: string, message:
 }
 
 export async function fsCall(connection: ConnectionService, call: FsCall): Promise<FsOutcome> {
-  const request = { protocol: PROTOCOL, ...call }
+  return rpcVoid(connection, FS_ENDPOINT, { protocol: PROTOCOL, ...call })
+}
+
+export async function revealCall(connection: ConnectionService, sessionId: string, path: string): Promise<FsOutcome> {
+  return rpcVoid(connection, REVEAL_ENDPOINT, { protocol: PROTOCOL, sessionId, path })
+}
+
+async function rpcVoid(connection: ConnectionService, endpoint: string, request: object): Promise<FsOutcome> {
   try {
-    const result = await connection.rpc.call('/api', FS_ENDPOINT, { args: { args: request } })
+    const result = await connection.rpc.call('/api', endpoint, { args: { args: request } })
     if (result.ok) return { ok: true }
     return { ok: false, code: result.error.code, message: result.error.message }
   } catch (error) {

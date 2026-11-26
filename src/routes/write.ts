@@ -3,6 +3,7 @@ import { bindTypertRemote, Remote, RemoteError } from '@deepseek-ai/dsh-typert-p
 import type { FsTargetLike, HostServices } from '../host-types.ts'
 import { containedPath } from '../shared/paths.ts'
 import { runFsOp } from './fs-ops.ts'
+import { runReveal } from './reveal.ts'
 import {
   MAX_WRITE_BYTES,
   parseWriteRequest,
@@ -106,5 +107,10 @@ export class EditRemoteService {
   @Remote('fs')
   async fs(args: unknown): Promise<void> {
     await runFsOp(this.#services, args)
+  }
+
+  @Remote('reveal')
+  async reveal(args: unknown): Promise<void> {
+    await runReveal(this.#services, args)
   }
 }

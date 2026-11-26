@@ -10,5 +10,5 @@ test('工作台在右侧：左缘往左拖变宽', () => {
 test('分隔条位置换算成编辑器栏比例', () => {
   assert.equal(splitFromDrag(540, 720), 0.75)
   assert.equal(splitFromDrag(10, 720), 0.2)
-  assert.equal(splitFromDrag(0, 0), 0.72)
+  assert.equal(splitFromDrag(0, 0), 0.737)
 })

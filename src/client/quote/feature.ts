@@ -27,7 +27,7 @@ export interface QuoteFeatureDeps {
 }
 
 /**
- * Add to Chat：编辑器选区 → 当前会话输入框里的引用标签 → 发送时展开成带出处的 Markdown 引用；
+ * 添加到对话：编辑器选区 → 当前会话输入框里的引用标签 → 发送时展开成带出处的 Markdown 引用；
  * 点输入框或已发消息里的标签跳回原文。只用 dsh 公开门面，不碰输入框 DOM。
  */
 export class QuoteFeature {

@@ -77,6 +77,7 @@ function setup(options: { disk?: { text: string; version: string }; dirty?: bool
       },
     },
     logger: { info: () => {}, warn: (format: unknown) => { log.push(`warn ${String(format)}`) } },
+    onAbsent: (tab) => { log.push(`absent ${tab.key}`) },
   })
   const open = (key: string): void => {
     states.set(key, { version: 'v1', dirty: options.dirty ?? false, saving: false, phase: 'ready', conflict: undefined })
@@ -171,8 +172,17 @@ test('点过「保留我的」后，同一磁盘版本不再提示；新版本�
   assert.deepEqual(env.log, ['read /a.md', 'defer k v2', 'read /a.md', 'defer k v3'])
 })
 
-test('文件被删除的通知不动正文', async () => {
+test('干净的文档被删掉：通知上层收掉标签，不留上次正文', async () => {
   const env = setup()
+  env.open('k')
+  env.watch.sync([TAB])
+  env.feed().push({ kind: 'change', change: { absolutePath: '/a.md', absent: true } })
+  await flush()
+  assert.deepEqual(env.log, ['absent k'])
+})
+
+test('有未保存改动时文件被删掉：不动正文', async () => {
+  const env = setup({ dirty: true })
   env.open('k')
   env.watch.sync([TAB])
   env.feed().push({ kind: 'change', change: { absolutePath: '/a.md', absent: true } })
@@ -200,6 +210,16 @@ test('同一组标签再次同步不重复订阅', () => {
   env.watch.sync([TAB])
   assert.equal(env.feed(), feed)
   assert.equal(feed.signal?.aborted, false)
+})
+
+test('同一标签换到另一会话：停掉旧订阅，用新会话再订', () => {
+  const env = setup()
+  env.open('k')
+  env.watch.sync([TAB])
+  const old = env.feed()
+  env.watch.sync([{ key: 'k', sessionId: 's2', path: '/a.md' }])
+  assert.equal(old.signal?.aborted, true)
+  assert.equal(env.feed('s2', '/a.md').signal?.aborted, false)
 })
 
 test('订阅失败只记日志', async () => {

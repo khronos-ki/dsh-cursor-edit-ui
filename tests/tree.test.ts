@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { joinPath, listPath, sortEntries, TreeModel } from '../src/client/explorer/tree.ts'
+import { joinPath, listPath, showEmptyCreateActions, sortEntries, TreeModel } from '../src/client/explorer/tree.ts'
 
 test('根目录是空串，子路径用 / 连接', () => {
   assert.equal(joinPath('', 'docs'), 'docs')
@@ -38,6 +38,23 @@ test('拍平成行：只展开的目录才露出子项，深度递增', () => {
   assert.deepEqual(tree.rows().map(r => r.path), ['docs', 'README.md'])
 })
 
+test('take / restore 保留展开、子项和选中', () => {
+  const tree = new TreeModel()
+  tree.setChildren('', { status: 'ready', truncated: false, entries: [
+    { name: 'docs', type: 'directory' }, { name: 'a.md', type: 'file' },
+  ] })
+  tree.toggle('docs')
+  tree.setChildren('docs', { status: 'ready', truncated: false, entries: [{ name: 'b.md', type: 'file' }] })
+  tree.setSelection({ items: ['a.md'], anchor: 'a.md' })
+  const snap = tree.take()
+  tree.reset()
+  assert.deepEqual(tree.rows(), [])
+  tree.restore(snap)
+  assert.equal(tree.isExpanded('docs'), true)
+  assert.deepEqual(tree.rows().map(r => r.path), ['docs', 'docs/b.md', 'a.md'])
+  assert.deepEqual(tree.selection(), { items: ['a.md'], anchor: 'a.md' })
+})
+
 test('换会话 reset：展开、子项、选中全部清掉', () => {
   const tree = new TreeModel()
   tree.setChildren('', { status: 'ready', truncated: false, entries: [{ name: 'a.md', type: 'file' }] })
@@ -67,11 +84,12 @@ function sample(): TreeModel {
   return tree
 }
 
-test('隐藏文件：关掉时不出现，打开时标成 hidden', () => {
+test('隐藏文件始终列出，并标成 hidden', () => {
   const tree = sample()
-  assert.deepEqual(tree.rows(false).map(r => r.path), ['vol', 'vol/ch', 'vol/ch/1.md', 'a.md'])
-  const shown = tree.rows(true)
-  assert.deepEqual(shown.filter(r => r.hidden).map(r => r.path), ['.git', '.env'])
+  const rows = tree.rows()
+  assert.ok(rows.some(r => r.path === '.git'))
+  assert.ok(rows.some(r => r.path === '.env'))
+  assert.deepEqual(rows.filter(r => r.hidden).map(r => r.path), ['.git', '.env'])
 })
 
 test('文件夹改名：展开状态、子项、选择都换到新键', () => {
@@ -93,4 +111,14 @@ test('删掉的文件夹连同子项、展开、选择一起忘掉；已读目�
   assert.equal(tree.isExpanded('vol'), false)
   assert.deepEqual(tree.selection(), { items: ['a.md'], anchor: undefined })
   assert.deepEqual(tree.loadedDirs(), [''])
+})
+
+test('空文件夹给新建入口，正在该目录新建时不给，加载失败也不给', () => {
+  const empty = { status: 'ready' as const, entries: [], truncated: false }
+  assert.equal(showEmptyCreateActions(undefined, false), false)
+  assert.equal(showEmptyCreateActions({ status: 'loading' }, false), false)
+  assert.equal(showEmptyCreateActions({ status: 'failed', message: 'x' }, false), false)
+  assert.equal(showEmptyCreateActions({ status: 'ready', entries: [{ name: 'a.md', type: 'file' }], truncated: false }, false), false)
+  assert.equal(showEmptyCreateActions(empty, false), true)
+  assert.equal(showEmptyCreateActions(empty, true), false)
 })

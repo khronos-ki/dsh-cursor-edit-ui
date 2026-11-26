@@ -3,7 +3,15 @@ import type { ConnectionService, Translate, WorkspaceFilesRemote } from '../type
 
 export type ReadOutcome =
   | { readonly ok: true; readonly text: string; readonly version: string; readonly absolutePath: string }
-  | { readonly ok: false; readonly message: string }
+  | { readonly ok: false; readonly message: string; readonly code?: 'not-found' }
+
+const MISSING_CODES = new Set(['not-found', 'ENOENT', 'not_found', 'FileNotFound', 'file-not-found', 'ENTRY_NOT_FOUND'])
+const MISSING_TEXT = /no entry at|enoent|no such file|nothing at|no file at|does not exist/iu
+
+/** dsh 读盘失败里「路径上没有这个文件」：编辑区走缺失空状态，不当成普通读失败条。 */
+export function isMissingRead(code: string | undefined, message: string): boolean {
+  return (code !== undefined && MISSING_CODES.has(code)) || MISSING_TEXT.test(message)
+}
 
 export type WriteOutcome =
   | { readonly ok: true; readonly version: string }
@@ -18,7 +26,12 @@ export async function readText(
   signal: AbortSignal,
 ): Promise<ReadOutcome> {
   const result = await files.readBytes(sessionId, path, {}, signal)
-  if (!result.ok) return { ok: false, message: t('error.readFailed', { message: result.error.message }) }
+  if (!result.ok) {
+    const message = t('error.readFailed', { message: result.error.message })
+    return isMissingRead(result.error.code, result.error.message)
+      ? { ok: false, code: 'not-found', message }
+      : { ok: false, message }
+  }
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(result.value.data)
     return { ok: true, text, version: result.value.version, absolutePath: result.value.absolutePath }

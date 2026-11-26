@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   clampSplit,
   clampWidth,
+  creatorActive,
   DEFAULT_LAYOUT,
   LAYOUT_STORAGE_KEY,
   LayoutStore,
@@ -17,13 +18,14 @@ function memoryStorage(initial?: string) {
     data,
     getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => { data.set(key, value) },
+    removeItem: (key: string) => { data.delete(key) },
   }
 }
 
-test('首次安装默认 dsh UI，两栏 0.72 / 0.28', () => {
+test('首次安装默认 dsh UI，两栏 0.737 / 0.263，工作台 918', () => {
   assert.equal(DEFAULT_LAYOUT.mode, 'dsh')
-  assert.equal(DEFAULT_LAYOUT.split, 0.72)
-  assert.equal(DEFAULT_LAYOUT.width, 720)
+  assert.equal(DEFAULT_LAYOUT.split, 0.737)
+  assert.equal(DEFAULT_LAYOUT.width, 918)
   assert.equal(DEFAULT_LAYOUT.bar, undefined)
 })
 
@@ -87,4 +89,22 @@ test('whileCreator：进 creator 启动一次，回 dsh 停一次，同模式重
   store.setMode('creator')
   stop()
   assert.deepEqual(log, ['start', 'stop', 'start', 'stop'])
+})
+
+test('工作台只在 creator 且有当前会话时出现；插件页没有会话则不算', () => {
+  assert.equal(creatorActive('creator', 's1'), true)
+  assert.equal(creatorActive('creator', undefined), false)
+  assert.equal(creatorActive('dsh', 's1'), false)
+  assert.equal(creatorActive('dsh', undefined), false)
+})
+
+test('forget 删掉缓存并把快照回到默认，通知一次', () => {
+  const storage = memoryStorage(JSON.stringify({ mode: 'creator', width: 800, split: 0.6 }))
+  const store = new LayoutStore(storage)
+  let calls = 0
+  store.subscribe(() => { calls += 1 })
+  store.forget()
+  assert.equal(calls, 1)
+  assert.equal(storage.data.has(LAYOUT_STORAGE_KEY), false)
+  assert.deepEqual(store.getSnapshot(), DEFAULT_LAYOUT)
 })

@@ -84,10 +84,16 @@ export class MonacoRuntime {
   readonly #listeners = new Set<() => void>()
   readonly #vsBaseUrl: string
   readonly #locale: string | undefined
+  readonly #boot: (vsBaseUrl: string, locale: string | undefined) => Promise<MonacoApi>
 
-  constructor(vsBaseUrl: string, locale: string | undefined) {
+  constructor(
+    vsBaseUrl: string,
+    locale: string | undefined,
+    boot: (vsBaseUrl: string, locale: string | undefined) => Promise<MonacoApi> = bootstrap,
+  ) {
     this.#vsBaseUrl = vsBaseUrl
     this.#locale = locale
+    this.#boot = boot
   }
 
   readonly getState = (): RuntimeState => this.#state
@@ -98,9 +104,11 @@ export class MonacoRuntime {
   }
 
   async load(): Promise<MonacoApi> {
+    // 切会话会重订磁盘监听并再 load；已经 ready 时不能发 loading，否则编辑器会被卸掉重挂，闪一帧空内容。
+    if (this.#state.status === 'ready') return this.#state.api
     const shared = sharedLoad()
-    this.#publish({ status: 'loading' })
-    shared.promise ??= bootstrap(this.#vsBaseUrl, this.#locale)
+    if (this.#state.status !== 'loading') this.#publish({ status: 'loading' })
+    shared.promise ??= this.#boot(this.#vsBaseUrl, this.#locale)
     try {
       const api = await shared.promise
       this.#publish({ status: 'ready', api })

@@ -99,6 +99,31 @@ function titleAttr(title: string | null | undefined): string {
 
 const CLICKABLE_LINK = /^(?:https?:\/\/|mailto:)/i
 
+const CODE_LANG_ALIAS: Readonly<Record<string, string>> = {
+  ps: 'powershell', ps1: 'powershell', pwsh: 'powershell',
+  sh: 'shell', bash: 'shell', zsh: 'shell',
+  js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript',
+  ts: 'typescript', mts: 'typescript', cts: 'typescript', tsx: 'typescript',
+  py: 'python', rb: 'ruby', rs: 'rust', yml: 'yaml', golang: 'go',
+  'c++': 'cpp', cc: 'cpp', cxx: 'cpp', hpp: 'cpp',
+  'c#': 'csharp', cs: 'csharp',
+  md: 'markdown', htm: 'html',
+  postgres: 'pgsql', postgresql: 'pgsql', pg: 'pgsql',
+  docker: 'dockerfile',
+}
+
+/** 提取围栏首词并映射常见别名为 Monaco 语言 ID；空白返回 `undefined`。 */
+export function normalizeCodeLang(lang: string | undefined): string | undefined {
+  const token = lang?.trim().split(/\s+/)[0]?.toLowerCase()
+  if (token === undefined || token === '') return undefined
+  return CODE_LANG_ALIAS[token] ?? token
+}
+
+/** Monaco `colorize` 用 `\u00a0` / `&nbsp;` 占位且末尾多一个 `<br/>`；还原普通空格好让 `pre-wrap` 按词折行。 */
+export function formatColorizedHtml(html: string): string {
+  return html.replaceAll('\u00a0', ' ').replaceAll('&nbsp;', ' ').replace(/<br\s*\/?>\s*$/i, '')
+}
+
 // 原文里的 HTML 不执行：注释去掉，其余转义成文字。链接只放行 http(s) / mailto，点击由预览接管。
 const renderer = new Marked({
   gfm: true,
@@ -106,6 +131,11 @@ const renderer = new Marked({
   breaks: true,
   async: false,
   renderer: {
+    code({ text, lang }) {
+      const normalized = normalizeCodeLang(lang)
+      const langAttr = normalized === undefined ? '' : ` data-lang="${escapeHtml(normalized)}"`
+      return `<pre class="cui-md-pre"><code class="cui-md-code"${langAttr}>${escapeHtml(text)}</code></pre>\n`
+    },
     html({ text, block }) {
       const visible = text.replace(/<!--[\s\S]*?(?:-->|$)/g, '')
       if (visible.trim() === '') return ''

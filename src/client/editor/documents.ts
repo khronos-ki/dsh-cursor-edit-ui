@@ -57,11 +57,22 @@ function languageFor(api: MonacoApi, path: string): string {
 export class Documents {
   readonly #entries = new Map<string, Entry>()
   readonly #listeners = new Set<() => void>()
+  readonly #content = new Set<(tabId: string) => void>()
   #applyingDisk: string | undefined
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener)
     return () => { this.#listeners.delete(listener) }
+  }
+
+  /** 正文变了（含已是 dirty 时继续打字），不经过 React 订阅。 */
+  readonly onContent = (listener: (tabId: string) => void): (() => void) => {
+    this.#content.add(listener)
+    return () => { this.#content.delete(listener) }
+  }
+
+  keys(): string[] {
+    return [...this.#entries.keys()]
   }
 
   state(tabId: string): DocumentState | undefined {
@@ -191,6 +202,7 @@ export class Documents {
     if (entry?.model === undefined) return
     const dirty = entry.model.getAlternativeVersionId() !== entry.savedAlternativeVersionId
     if (dirty !== entry.state.dirty) this.update(tabId, { dirty })
+    for (const listener of this.#content) listener(tabId)
   }
 
   #emit(): void {

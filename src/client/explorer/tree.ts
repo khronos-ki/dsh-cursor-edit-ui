@@ -7,6 +7,11 @@ export type Children =
   | { readonly status: 'ready'; readonly entries: readonly WorkspaceDirectoryEntry[]; readonly truncated: boolean }
   | { readonly status: 'failed'; readonly message: string }
 
+/** 空目录画新建入口；正在该目录新建时不画（行内输入框已经在）。 */
+export function showEmptyCreateActions(node: Children | undefined, creatingHere: boolean): boolean {
+  return node !== undefined && node.status === 'ready' && node.entries.length === 0 && !creatingHere
+}
+
 export interface TreeRow {
   /** 相对会话工作目录；根为空串。 */
   readonly path: string
@@ -44,6 +49,12 @@ function remapKeys<V>(map: Map<string, V>, from: string, to: string): Map<string
   return out
 }
 
+export interface TreeSnapshot {
+  readonly children: ReadonlyMap<string, Children>
+  readonly expanded: ReadonlySet<string>
+  readonly selection: Selection
+}
+
 export class TreeModel {
   #version = 0
   #children = new Map<string, Children>()
@@ -62,6 +73,21 @@ export class TreeModel {
     this.#children = new Map()
     this.#expanded = new Set()
     this.#selection = EMPTY_SELECTION
+    this.#emit()
+  }
+
+  take(): TreeSnapshot {
+    return {
+      children: new Map(this.#children),
+      expanded: new Set(this.#expanded),
+      selection: this.#selection,
+    }
+  }
+
+  restore(snap: TreeSnapshot): void {
+    this.#children = new Map(snap.children)
+    this.#expanded = new Set(snap.expanded)
+    this.#selection = snap.selection
     this.#emit()
   }
 
@@ -124,17 +150,15 @@ export class TreeModel {
     this.#emit()
   }
 
-  rows(showHidden = true): TreeRow[] {
+  rows(): TreeRow[] {
     const out: TreeRow[] = []
     const walk = (dir: string, depth: number): void => {
       const node = this.#children.get(dir)
       if (node?.status !== 'ready') return
       for (const entry of sortEntries(node.entries)) {
-        const hidden = isHiddenName(entry.name)
-        if (hidden && !showHidden) continue
         const path = joinPath(dir, entry.name)
         const expanded = entry.type === 'directory' && this.#expanded.has(path)
-        out.push({ path, name: entry.name, type: entry.type, depth, expanded, hidden })
+        out.push({ path, name: entry.name, type: entry.type, depth, expanded, hidden: isHiddenName(entry.name) })
         if (expanded) walk(path, depth + 1)
       }
     }

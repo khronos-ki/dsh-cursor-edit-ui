@@ -1,21 +1,17 @@
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { DragEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react'
-import type { Documents } from '../editor/documents.ts'
 import type { WorkbenchTabs } from '../shell/tabs.ts'
 import type { Translate } from '../types.ts'
 import type { ExplorerController, MenuTarget } from './controller.ts'
-import { DeleteDialog } from './DeleteDialog.tsx'
-import { EntryIcon } from './icons.tsx'
-import type { ExplorerPrefs } from './prefs.ts'
+import { EntryIcon, RefreshIcon } from './icons.tsx'
 import type { ClickModifiers } from './selection.ts'
-import type { TreeModel, TreeRow } from './tree.ts'
-import { isHiddenName, keyFolder, parentKey, relativeKey } from './tree-paths.ts'
+import { scrollRowIntoScroller } from './scroll-row.ts'
+import { showEmptyCreateActions, type TreeModel, type TreeRow } from './tree.ts'
+import { keyFolder, parentKey, relativeKey, workspaceLabel } from './tree-paths.ts'
 
 export interface FileTreeDeps {
   readonly controller: ExplorerController
-  readonly prefs: ExplorerPrefs
   readonly tabs: Pick<WorkbenchTabs, 'subscribe' | 'getSnapshot'>
-  readonly documents: Pick<Documents, 'subscribe' | 'state'>
   readonly t: Translate
   /** 打开 dsh 的右键菜单；dsh 没有菜单服务时什么也不做。 */
   readonly openMenu: (target: MenuTarget, point: { readonly x: number; readonly y: number }) => void
@@ -97,33 +93,44 @@ function NameInput({ initial, depth, icon, label, onCommit, onCancel }: NameInpu
   )
 }
 
-function Hint({ tree, dir, depth, showHidden, t }: {
-  readonly tree: TreeModel; readonly dir: string; readonly depth: number; readonly showHidden: boolean; readonly t: Translate
+function Hint({ tree, dir, depth, creating, t, onCreate }: {
+  readonly tree: TreeModel
+  readonly dir: string
+  readonly depth: number
+  readonly creating: boolean
+  readonly t: Translate
+  readonly onCreate: (entry: 'file' | 'directory') => void
 }): ReactNode {
   const node = tree.children(dir)
   const style = indent(depth)
   if (node === undefined || node.status === 'loading') return <div className="cui-row-hint" style={style}>{t('explorer.loading')}</div>
   if (node.status === 'failed') return <div className="cui-row-hint" style={style}>{node.message}</div>
-  const visible = showHidden ? node.entries.length : node.entries.filter(entry => !isHiddenName(entry.name)).length
-  if (visible === 0) {
-    return <div className="cui-row-hint" style={style}>{t(node.entries.length === 0 ? 'explorer.empty' : 'explorer.onlyHidden')}</div>
+  if (showEmptyCreateActions(node, creating)) {
+    const pane = dir === ''
+    return (
+      <div className={pane ? 'cui-empty-actions cui-empty-actions-pane' : 'cui-empty-actions'}
+        style={pane ? undefined : style} onClick={(event) => { event.stopPropagation() }}>
+        <button type="button" className="cui-empty-action" data-empty-create="file"
+          onClick={() => { onCreate('file') }}>{t('menu.newFile')}</button>
+        <button type="button" className="cui-empty-action" data-empty-create="directory"
+          onClick={() => { onCreate('directory') }}>{t('menu.newFolder')}</button>
+      </div>
+    )
   }
-  if (node.truncated) return <div className="cui-row-hint" style={style}>{t('explorer.truncated')}</div>
+  if (node.status === 'ready' && node.truncated) return <div className="cui-row-hint" style={style}>{t('explorer.truncated')}</div>
   return null
 }
 
 export function createFileTree(deps: FileTreeDeps): (props: FileTreeProps) => ReactNode {
-  const { controller, prefs, tabs, documents, t } = deps
+  const { controller, tabs, t } = deps
   const tree = controller.tree
 
   return function CreatorFileTree({ sessionId, root }: FileTreeProps): ReactNode {
-    useSyncExternalStore(tree.subscribe, tree.getSnapshot, tree.getSnapshot)
+    const treeVersion = useSyncExternalStore(tree.subscribe, tree.getSnapshot, tree.getSnapshot)
     const view = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
-    const showHidden = useSyncExternalStore(prefs.subscribe, prefs.getSnapshot, prefs.getSnapshot)
     const snap = useSyncExternalStore(tabs.subscribe, tabs.getSnapshot, tabs.getSnapshot)
-    // 非当前标签的未保存状态也会变，按集合订阅才能及时重画圆点。
-    const readDirty = (): string => snap.tabs.filter(tab => documents.state(tab.key)?.dirty === true).map(tab => tab.path).join('\n')
-    const dirtyPaths = useSyncExternalStore(documents.subscribe, readDirty, readDirty)
+    const treeRef = useRef<HTMLDivElement | null>(null)
+    const pendingLocate = useRef<string | undefined>(undefined)
 
     useEffect(() => {
       controller.bind(sessionId, root)
@@ -137,6 +144,43 @@ export function createFileTree(deps: FileTreeDeps): (props: FileTreeProps) => Re
       return () => { clearTimeout(timer) }
     }, [notice])
 
+    const activePath = snap.tabs.find(tab => tab.key === snap.active)?.path
+    const revealCurrent = (): void => {
+      const tree = treeRef.current
+      const el = tree?.querySelector('[data-current="true"]')
+      if (tree instanceof HTMLElement && el instanceof HTMLElement) scrollRowIntoScroller(tree, el)
+    }
+    useEffect(() => {
+      if (activePath === undefined || sessionId === undefined || root === undefined || root === '') {
+        pendingLocate.current = undefined
+        return
+      }
+      let cancelled = false
+      pendingLocate.current = activePath
+      void controller.locate(activePath).then(() => {
+        if (cancelled) return
+        requestAnimationFrame(() => {
+          if (cancelled) return
+          revealCurrent()
+          pendingLocate.current = undefined
+        })
+      })
+      return () => { cancelled = true }
+    }, [activePath, snap.locateAt, sessionId, root])
+
+    useLayoutEffect(() => {
+      if (pendingLocate.current === undefined) return
+      revealCurrent()
+    }, [activePath, treeVersion, snap.locateAt])
+
+    useLayoutEffect(() => {
+      const key = view.revealed?.key
+      const tree = treeRef.current
+      if (key === undefined || !(tree instanceof HTMLElement)) return
+      const el = Array.from(tree.querySelectorAll<HTMLElement>('[data-path]')).find(node => node.dataset.path === key)
+      if (el !== undefined) scrollRowIntoScroller(tree, el)
+    }, [view.revealed])
+
     if (sessionId === undefined || root === undefined || root === '') {
       return <div className="cui-row-hint">{t('creator.noSession')}</div>
     }
@@ -146,10 +190,8 @@ export function createFileTree(deps: FileTreeDeps): (props: FileTreeProps) => Re
       const key = relativeKey(root, path)
       return key === undefined ? undefined : fold(key)
     }
-    const activePath = snap.tabs.find(tab => tab.key === snap.active)?.path
     const current = activePath === undefined ? undefined : foldedKey(activePath)
-    const dirty = new Set(dirtyPaths === '' ? [] : dirtyPaths.split('\n').map(foldedKey))
-    const rows = tree.rows(showHidden)
+    const rows = tree.rows()
     const order = rows.map(row => row.path)
     const selected = new Set(tree.selection().items)
 
@@ -196,7 +238,6 @@ export function createFileTree(deps: FileTreeDeps): (props: FileTreeProps) => Re
         )
       }
       const dir = row.type === 'directory' ? row.path : parentKey(row.path)
-      const isDirty = row.type === 'file' && dirty.has(fold(row.path))
       return (
         <button type="button" role="treeitem" className="cui-row" style={indent(row.depth)} draggable
           data-path={row.path} data-type={row.type}
@@ -217,28 +258,29 @@ export function createFileTree(deps: FileTreeDeps): (props: FileTreeProps) => Re
           onDragEnd={() => { controller.endDrag() }}>
           {icon}
           <span className="cui-row-name">{row.name}</span>
-          {isDirty ? <span className="cui-row-dot" title={t('explorer.unsaved')}>●</span> : null}
         </button>
       )
     }
 
     return (
       <>
-        <div className="cui-explorer-bar">
-          <button type="button" className="cui-explorer-toggle" aria-pressed={showHidden} data-active={showHidden ? 'true' : 'false'}
-            onClick={() => { prefs.setShowHidden(!showHidden) }}>
-            {t('explorer.showHidden')}
+        <div className="cui-explorer-head" title={root}>
+          <EntryIcon name="" type="directory" expanded={true} />
+          <span className="cui-explorer-title">{workspaceLabel(root)}</span>
+          <button type="button" className="cui-explorer-refresh" aria-label={t('explorer.refresh')} title={t('explorer.refresh')}
+            onClick={() => { void controller.refresh() }}>
+            <RefreshIcon />
           </button>
         </div>
         {notice === undefined ? null : <div className="cui-notice cui-explorer-notice" role="status">{notice.text}</div>}
-        <div className="cui-tree" role="tree" aria-multiselectable="true" tabIndex={-1}
+        <div ref={treeRef} className="cui-tree" role="tree" aria-multiselectable="true" tabIndex={-1}
           data-drop={view.dropTarget === '' ? 'true' : 'false'}
           onClick={() => { controller.clearSelection() }}
           onContextMenu={(event) => { openMenu(event, undefined) }}
           onKeyDown={(event) => {
             const items = tree.selection().items
             if (event.key === 'F2' && items.length === 1 && items[0] !== undefined) controller.beginRename(items[0])
-            else if (event.key === 'Delete' && items.length > 0) controller.requestDelete(items)
+            else if (event.key === 'Delete' && items.length > 0) void controller.requestDelete(items)
           }}
           onDragOver={(event) => { dragOver(event, '') }}
           onDrop={(event) => { drop(event, '') }}
@@ -250,15 +292,17 @@ export function createFileTree(deps: FileTreeDeps): (props: FileTreeProps) => Re
             <Fragment key={row.path}>
               {renderRow(row)}
               {row.expanded ? createRow(row.path, row.depth + 1) : null}
-              {row.expanded ? <Hint tree={tree} dir={row.path} depth={row.depth + 1} showHidden={showHidden} t={t} /> : null}
+              {row.expanded ? (
+                <Hint tree={tree} dir={row.path} depth={row.depth + 1}
+                  creating={view.edit?.kind === 'create' && view.edit.dir === row.path}
+                  t={t} onCreate={(entry) => { controller.beginCreate(row.path, entry) }} />
+              ) : null}
             </Fragment>
           ))}
-          <Hint tree={tree} dir="" depth={0} showHidden={showHidden} t={t} />
+          <Hint tree={tree} dir="" depth={0}
+            creating={view.edit?.kind === 'create' && view.edit.dir === ''}
+            t={t} onCreate={(entry) => { controller.beginCreate('', entry) }} />
         </div>
-        {view.dialog === undefined ? null : (
-          <DeleteDialog request={view.dialog} busy={view.busy} t={t}
-            onConfirm={() => { void controller.confirmDelete() }} onCancel={() => { controller.cancelDelete() }} />
-        )}
       </>
     )
   }

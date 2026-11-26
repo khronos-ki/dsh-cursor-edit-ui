@@ -95,14 +95,15 @@ const STYLES = `
 .cui-review-bar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 2px 0;
-  padding: 4px 12px;
+  flex: none;
+  margin-left: auto;
+  gap: 6px;
   font-size: 12px;
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-2);
+  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary);
 }
-.cui-review-dot { padding: 0 6px; color: var(--dsw-alias-label-secondary); }
+.cui-review-item { display: inline-flex; align-items: center; }
+.cui-review-dot { padding-right: 6px; color: var(--dsw-alias-label-tertiary); }
 .cui-review-link {
   border: none;
   padding: 0;
@@ -112,6 +113,16 @@ const STYLES = `
   cursor: pointer;
 }
 .cui-review-link:hover { color: var(--dsw-alias-label-primary); }
+.cui-review-pill {
+  border: none;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font: inherit;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-layer-3);
+  cursor: pointer;
+}
+.cui-review-pill:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-mask-1); }
 .cui-review-added { background: rgba(77, 107, 83, 0.14); }
 .cui-review-deleted { color: #8c4f4b; background: rgba(140, 79, 75, 0.12); }
 .cui-review-deleted[data-wrap="on"] { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -131,6 +142,13 @@ const STYLES = `
   cursor: pointer;
 }
 .cui-review-button:hover { background: var(--dsw-alias-bg-layer-2); }
+/* 插件页简介含换行：dsh 详情 <p>、卡片 span、组件行 span 默认折叠空白，只改本插件。 */
+[data-plugin-detail="dsh-cursor-edit-ui"] p,
+[data-plugin-detail="dsh-cursor-edit-ui"] [data-plugin-row] span,
+[data-plugin-package="dsh-cursor-edit-ui"] span[id],
+[data-plugin-module="dsh-cursor-edit-ui"] span[id] {
+  white-space: pre-line;
+}
 `
 
 /** 热重载时按归属标记替换旧样式，避免叠两份。 */

@@ -4,14 +4,13 @@ import { CloseGuard } from '../src/client/shell/close-guard.ts'
 
 interface FakeState { dirty: boolean; saving: boolean; message: string | undefined; conflict: { kind: 'stale' | 'external' } | undefined }
 
-function fakes(initial: Partial<FakeState>, save: (state: FakeState) => string | undefined = () => 'v2') {
+function fakes(initial: Partial<FakeState>, save: (doc: FakeState) => string | undefined = (doc) => { doc.dirty = false; return 'v2' }) {
   const log: string[] = []
   const state: FakeState = { dirty: true, saving: false, message: undefined, conflict: undefined, ...initial }
   const guard = new CloseGuard({
     save: async (key) => { log.push(`save ${key}`); return save(state) },
     documents: {
       state: () => state as never,
-      discardLocal: (key) => { log.push(`discard ${key}`) },
       dispose: (key) => { log.push(`dispose ${key}`) },
     },
     tabs: {
@@ -22,76 +21,67 @@ function fakes(initial: Partial<FakeState>, save: (state: FakeState) => string |
   return { guard, log, state }
 }
 
-test('没有未保存修改直接关闭，不弹对话框', () => {
+test('没有未写出的字直接关闭，不问保存', async () => {
   const { guard, log } = fakes({ dirty: false })
-  guard.request('a')
+  await guard.request('a')
   assert.deepEqual(log, ['close a', 'dispose a'])
-  assert.equal(guard.getSnapshot(), undefined)
 })
 
-test('有未保存修改时只弹对话框，不关', () => {
+test('有未写出的字：先写再关，不弹对话框', async () => {
   const { guard, log } = fakes({})
-  guard.request('a')
-  assert.deepEqual(log, [])
-  assert.deepEqual(guard.getSnapshot(), { key: 'a', busy: false, message: undefined })
-})
-
-test('保存成功才关闭', async () => {
-  const { guard, log } = fakes({})
-  guard.request('a')
-  await guard.save()
+  await guard.request('a')
   assert.deepEqual(log, ['save a', 'close a', 'dispose a'])
-  assert.equal(guard.getSnapshot(), undefined)
 })
 
-test('保存中对话框处于忙碌态，取消无效', async () => {
-  const { guard } = fakes({})
-  guard.request('a')
-  const pending = guard.save()
-  assert.equal(guard.getSnapshot()?.busy, true)
-  guard.cancel()
-  assert.equal(guard.getSnapshot()?.busy, true)
-  await pending
-})
-
-test('保存失败对话框不关，显示原因', async () => {
-  const { guard, log } = fakes({}, (state) => { state.message = '保存失败：磁盘满'; return undefined })
-  guard.request('a')
-  await guard.save()
+test('写出失败：不关标签', async () => {
+  const { guard, log } = fakes({}, (state) => { state.message = '磁盘满'; return undefined })
+  await guard.request('a')
   assert.deepEqual(log, ['save a'])
-  assert.deepEqual(guard.getSnapshot(), { key: 'a', busy: false, message: '保存失败：磁盘满' })
 })
 
-test('保存遇到版本冲突：收起对话框、不关标签，切到该标签看冲突提示', async () => {
+test('写出遇到版本冲突：不关标签，切到该标签', async () => {
   const { guard, log } = fakes({}, (state) => { state.conflict = { kind: 'stale' }; return undefined })
-  guard.request('a')
-  await guard.save()
+  await guard.request('a')
   assert.deepEqual(log, ['save a', 'activate a'])
-  assert.equal(guard.getSnapshot(), undefined)
 })
 
-test('不保存：丢弃本地修改并关闭', () => {
-  const { guard, log } = fakes({})
-  guard.request('a')
-  guard.discard()
-  assert.deepEqual(log, ['discard a', 'close a', 'dispose a'])
-  assert.equal(guard.getSnapshot(), undefined)
-})
-
-test('取消：什么都不做', () => {
-  const { guard, log } = fakes({})
-  guard.request('a')
-  guard.cancel()
-  assert.deepEqual(log, [])
-  assert.equal(guard.getSnapshot(), undefined)
-})
-
-test('换会话收起对话框；之后保存结束也不去关标签', async () => {
-  const { guard, log } = fakes({})
-  guard.request('a')
-  const pending = guard.save()
+test('换会话后，进行中的写出不再关标签', async () => {
+  let finish: ((value: string | undefined) => void) | undefined
+  const { guard, log } = fakes({}, () => new Promise(resolve => { finish = resolve }) as never)
+  const pending = guard.request('a')
   guard.dismiss()
+  finish?.('v2')
   await pending
   assert.deepEqual(log, ['save a'])
-  assert.equal(guard.getSnapshot(), undefined)
+})
+
+test('批量关闭：按顺序逐个写出并关掉；中间遇到冲突则停住并切到冲突标签', async () => {
+  const log: string[] = []
+  const states: Record<string, FakeState> = {
+    a: { dirty: true, saving: false, message: undefined, conflict: undefined },
+    b: { dirty: true, saving: false, message: undefined, conflict: undefined },
+    c: { dirty: false, saving: false, message: undefined, conflict: undefined },
+  }
+  const guard = new CloseGuard({
+    save: async (key) => {
+      log.push(`save ${key}`)
+      const doc = states[key]!
+      if (key === 'b') {
+        doc.conflict = { kind: 'stale' }
+        return undefined
+      }
+      doc.dirty = false
+      return 'v2'
+    },
+    documents: {
+      state: key => states[key] as never,
+      dispose: (key) => { log.push(`dispose ${key}`) },
+    },
+    tabs: {
+      close: (key) => { log.push(`close ${key}`) },
+      activate: (key) => { log.push(`activate ${key}`) },
+    },
+  })
+  await guard.requestMany(['a', 'b', 'c'])
+  assert.deepEqual(log, ['save a', 'close a', 'dispose a', 'save b', 'activate b'])
 })

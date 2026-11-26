@@ -16,6 +16,8 @@ export interface ExternalWatchDeps {
   readonly load: () => Promise<MonacoApi>
   readonly documents: Pick<Documents, 'state' | 'subscribe' | 'applyDiskText' | 'deferExternal'>
   readonly logger: PlatformLogger
+  /** 磁盘上已经没有这个文件；干净的文档交给上层收标签，有未保存改动则仍留着。 */
+  readonly onAbsent?: (tab: WatchedTab) => void
 }
 
 interface Watch extends WatchedTab {
@@ -56,7 +58,12 @@ export class ExternalWatch {
       this.#watches.delete(key)
     }
     for (const tab of tabs) {
-      if (this.#watches.has(tab.key)) continue
+      const existing = this.#watches.get(tab.key)
+      if (existing !== undefined) {
+        if (existing.sessionId === tab.sessionId) continue
+        existing.controller.abort()
+        this.#watches.delete(tab.key)
+      }
       const watch: Watch = { ...tab, controller: new AbortController(), generation: 0, noticed: undefined, pending: undefined }
       this.#watches.set(tab.key, watch)
       void this.#follow(watch)
@@ -78,7 +85,9 @@ export class ExternalWatch {
           // 首次就绪补一次核对：打开文件到监听生效之间、或换会话回来期间的改动。
           if (!ready) void this.#check(watch, null)
           ready = true
-        } else if (!('absent' in frame.change)) {
+        } else if ('absent' in frame.change) {
+          if (this.#deps.documents.state(watch.key)?.dirty !== true) this.#deps.onAbsent?.(watch)
+        } else {
           void this.#check(watch, frame.change.version)
         }
       }

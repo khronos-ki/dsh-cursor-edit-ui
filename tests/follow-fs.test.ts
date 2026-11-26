@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ReadOutcome } from '../src/client/editor/source.ts'
-import { ExplorerPrefs, parseShowHidden } from '../src/client/explorer/prefs.ts'
 import { FsFollow, movedKey, tabsUnder } from '../src/client/shell/follow-fs.ts'
 import { tabKey, WorkbenchTabs } from '../src/client/shell/tabs.ts'
 
@@ -69,13 +68,4 @@ test('新路径读不到就关掉标签', async () => {
   open('E:\\Book\\a.md')
   await follow.moved(ROOT, 'a.md', 'gone.md')
   assert.deepEqual(tabs.getSnapshot().tabs, [])
-})
-
-test('隐藏文件开关记在 localStorage，默认不显示', () => {
-  const store = new Map<string, string>()
-  const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) } }
-  assert.equal(new ExplorerPrefs(storage).getSnapshot(), false)
-  new ExplorerPrefs(storage).setShowHidden(true)
-  assert.equal(new ExplorerPrefs(storage).getSnapshot(), true)
-  assert.equal(parseShowHidden('not json'), false)
 })

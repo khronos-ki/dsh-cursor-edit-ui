@@ -1,26 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import type { Translate, WorkspaceFilesRemote } from '../types.ts'
-import { imageMime, isPreviewShortcut, renderMarkdown, splitFrontmatter, type Frontmatter } from './markdown.ts'
-import type { ReadOutcome } from './source.ts'
+import {
+  formatColorizedHtml, imageMime, isPreviewShortcut, renderMarkdown, splitFrontmatter, type Frontmatter,
+} from './markdown.ts'
 
 export interface MarkdownPreviewProps {
   readonly files: Pick<WorkspaceFilesRemote, 'readBytes'>
-  readonly read: (sessionId: string, path: string, signal: AbortSignal) => Promise<ReadOutcome>
   readonly sessionId: string
   /** 宿主上的绝对路径，也是相对图片的基准文件。 */
   readonly path: string
-  /** 磁盘版本的指纹：保存或外部改动后变化，预览随之重读。 */
-  readonly refresh: string
+  /** 编辑器当前正文（含未保存改动）。 */
+  readonly text: string
   readonly t: Translate
+  /** Monaco 词法着色；未就绪时退回纯文本等宽显示。 */
+  readonly colorize?: ((text: string, lang: string) => Promise<string>) | undefined
   /** Ctrl+Shift+V：回到编辑。 */
   readonly onExit: () => void
 }
-
-type Loaded =
-  | { readonly status: 'loading' }
-  | { readonly status: 'ready'; readonly text: string }
-  | { readonly status: 'failed'; readonly message: string }
 
 function FrontmatterBlock(props: { readonly frontmatter: Frontmatter }): ReactNode {
   const { entries, raw } = props.frontmatter
@@ -38,39 +35,23 @@ function FrontmatterBlock(props: { readonly frontmatter: Frontmatter }): ReactNo
   )
 }
 
-/** 读磁盘上已保存的内容来排版；原文 HTML 已在 `renderMarkdown` 里转义，本地图片读盘后换成 Blob URL。 */
+/** 用编辑器当前正文排版；原文 HTML 已在 `renderMarkdown` 里转义，本地图片读盘后换成 Blob URL。 */
 export function MarkdownPreview(props: MarkdownPreviewProps): ReactNode {
-  const { files, read, sessionId, path, refresh, t } = props
-  const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' })
+  const { files, sessionId, path, text, t, colorize } = props
   const rootRef = useRef<HTMLDivElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => { rootRef.current?.focus({ preventScroll: true }) }, [])
 
-  // 重读期间保留上一版内容，不闪成「正在读取」。
-  useEffect(() => {
-    const controller = new AbortController()
-    read(sessionId, path, controller.signal).then((outcome) => {
-      if (controller.signal.aborted) return
-      setLoaded(outcome.ok ? { status: 'ready', text: outcome.text } : { status: 'failed', message: outcome.message })
-    }, (error: unknown) => {
-      if (controller.signal.aborted) return
-      setLoaded({ status: 'failed', message: t('error.readFailed', { message: error instanceof Error ? error.message : String(error) }) })
-    })
-    return () => { controller.abort() }
-  }, [sessionId, path, refresh])
-
-  const text = loaded.status === 'ready' ? loaded.text : undefined
   const doc = useMemo(() => {
-    if (text === undefined) return undefined
     const { frontmatter, body } = splitFrontmatter(text)
     return { frontmatter, html: renderMarkdown(body) }
   }, [text])
 
-  // 只在正文 HTML 换了（旧 <img> 被替换）时重取图片，重读到同样内容不闪。
+  // 只在正文 HTML 换了（旧 <img> 被替换）时重取图片，同样内容不闪。
   useEffect(() => {
     const body = bodyRef.current
-    if (body === null || doc === undefined) return undefined
+    if (body === null) return undefined
     const controller = new AbortController()
     const urls: string[] = []
     for (const image of body.querySelectorAll<HTMLImageElement>('img[data-cui-local]')) {
@@ -94,6 +75,24 @@ export function MarkdownPreview(props: MarkdownPreviewProps): ReactNode {
     }
   }, [doc])
 
+  // 代码块经 Monaco 词法着色（.mtk* 颜色随明暗主题自动切换）。
+  useEffect(() => {
+    const body = bodyRef.current
+    if (body === null || colorize === undefined) return undefined
+    const controller = new AbortController()
+    for (const block of body.querySelectorAll<HTMLElement>('code[data-lang]')) {
+      const lang = block.dataset.lang
+      const source = block.dataset.raw ?? block.textContent ?? ''
+      block.dataset.raw = source
+      if (lang === undefined || source === '') continue
+      colorize(source, lang).then((html) => {
+        if (controller.signal.aborted) return
+        block.innerHTML = formatColorizedHtml(html)
+      }, () => {})
+    }
+    return () => { controller.abort() }
+  }, [doc, colorize])
+
   // 外链不在 dsh 窗口里跳转：交给 window.open（新窗口 / 系统浏览器由 dsh 决定）。
   const onClick = (event: ReactMouseEvent<HTMLDivElement>): void => {
     const anchor = (event.target as Element).closest('a')
@@ -110,15 +109,11 @@ export function MarkdownPreview(props: MarkdownPreviewProps): ReactNode {
         event.stopPropagation()
         props.onExit()
       }}>
-      {loaded.status === 'failed' ? <div className="cui-notice">{loaded.message}</div> : null}
-      {loaded.status === 'loading' ? <div className="cui-md-loading">{t('preview.loading')}</div> : null}
-      {doc === undefined ? null : (
-        <article className="cui-md-doc">
-          {doc.frontmatter === undefined ? null : <FrontmatterBlock frontmatter={doc.frontmatter} />}
-          <div className="cui-md-body" ref={bodyRef} onClick={onClick} onAuxClick={onClick}
-            dangerouslySetInnerHTML={{ __html: doc.html }} />
-        </article>
-      )}
+      <article className="cui-md-doc">
+        {doc.frontmatter === undefined ? null : <FrontmatterBlock frontmatter={doc.frontmatter} />}
+        <div className="cui-md-body" ref={bodyRef} onClick={onClick} onAuxClick={onClick}
+          dangerouslySetInnerHTML={{ __html: doc.html }} />
+      </article>
     </div>
   )
 }

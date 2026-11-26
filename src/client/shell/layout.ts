@@ -1,5 +1,10 @@
 export type UiMode = 'creator' | 'dsh'
 
+/** 入口和工作台只在有当前会话时出现；插件页等非会话页不算。 */
+export function creatorActive(mode: UiMode, sessionId: string | undefined): boolean {
+  return mode === 'creator' && sessionId !== undefined
+}
+
 export interface BarPosition {
   readonly x: number
   readonly y: number
@@ -17,7 +22,8 @@ export interface Layout {
 
 export const LAYOUT_STORAGE_KEY = 'dsh-cursor-edit-ui.layout.v1'
 
-export const DEFAULT_LAYOUT: Layout = { mode: 'dsh', width: 720, split: 0.72, bar: undefined }
+/** 编辑 672 + 分隔 6 + 文件夹 240；split = 672 / 912。 */
+export const DEFAULT_LAYOUT: Layout = { mode: 'dsh', width: 918, split: 0.737, bar: undefined }
 
 const MIN_WIDTH = 360
 const CHAT_RESERVE = 420
@@ -51,7 +57,7 @@ export function parseLayout(raw: unknown): Layout {
   }
 }
 
-type LayoutStorage = Pick<Storage, 'getItem' | 'setItem'>
+type LayoutStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 function defaultStorage(): LayoutStorage | undefined {
   return typeof globalThis.localStorage === 'undefined' ? undefined : globalThis.localStorage
@@ -90,6 +96,13 @@ export class LayoutStore {
 
   setBar(bar: BarPosition): void {
     this.#set({ bar }, true)
+  }
+
+  /** 热停用 / 卸载时丢掉习惯，快照回到首次安装。 */
+  forget(): void {
+    this.#layout = DEFAULT_LAYOUT
+    for (const listener of this.#listeners) listener()
+    try { this.#storage?.removeItem(LAYOUT_STORAGE_KEY) } catch { /* 配额 / 隐私模式 */ }
   }
 
   #set(patch: Partial<Layout>, persist: boolean): void {

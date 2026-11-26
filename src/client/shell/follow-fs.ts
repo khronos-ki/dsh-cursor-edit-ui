@@ -50,12 +50,17 @@ export class FsFollow {
     return tabsUnder(this.#deps.tabs.getSnapshot().tabs, root, keys)
   }
 
-  /** @returns 受影响且有未保存修改的标签名。 */
+  /** @returns 受影响且有未写出修改的标签名。 */
   dirtyUnder(root: string, keys: readonly string[]): string[] {
     return this.#under(root, keys).filter(({ tab }) => this.#deps.documents.state(tab.key)?.dirty === true).map(({ tab }) => tab.title)
   }
 
-  /** 删掉的文件：关标签、丢掉文档（未保存的修改已在删除确认里提醒过）。 */
+  /** @returns 受影响且有未写出修改的标签 key。 */
+  unsavedKeys(root: string, keys: readonly string[]): string[] {
+    return this.#under(root, keys).filter(({ tab }) => this.#deps.documents.state(tab.key)?.dirty === true).map(({ tab }) => tab.key)
+  }
+
+  /** 删掉的文件：关标签、丢掉文档（未保存的修改一并丢掉）。 */
   closeUnder(root: string, keys: readonly string[]): void {
     for (const { tab } of this.#under(root, keys)) {
       this.#deps.tabs.close(tab.key)

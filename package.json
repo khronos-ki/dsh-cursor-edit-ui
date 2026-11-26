@@ -2,7 +2,7 @@
   "name": "dsh-cursor-edit-ui",
   "version": "0.1.0",
   "type": "module",
-  "description": "Cursor-style writing in the DSH right sidebar: edit any text file, quote a selection into the chat, and review the agent's changes block by block.",
+  "description": "Further developed on Cursor editor interaction.\n\n1. Open a file and quote a selection into the chat.\n2. Accept or reject the agent's changes block by block or all at once.\n3. Saving is version-guarded and asks before overwriting changes made on disk.\nThese and other features can be tried in the plugin.",
   "exports": {
     ".": {
       "types": "./lib/index.d.ts",

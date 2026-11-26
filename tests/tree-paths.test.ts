@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  baseName, canDropInto, isWithin, keyFolder, nameProblem, parentKey, relativeKey, remapKey, topLevel,
+  baseName, canDropInto, clipboardPaths, isWithin, keyFolder, nameProblem, nativeAbsolute, nativeRelative,
+  parentKey, relativeKey, remapKey, tabClipboardPath, topLevel, workspaceLabel,
 } from '../src/client/explorer/tree-paths.ts'
 
 test('父键、名字、包含关系', () => {
@@ -51,4 +52,26 @@ test('绝对路径转相对键：Windows 不分大小写、两种分隔符都认
   assert.equal(relativeKey('/', '/a.md'), 'a.md')
   assert.equal(keyFolder('E:\\Book')('A.md'), 'a.md')
   assert.equal(keyFolder('/work')('A.md'), 'A.md')
+})
+
+test('工作区名取路径最后一段，两种分隔符都认', () => {
+  assert.equal(workspaceLabel('E:\\BaiduSyncdisk\\Stu\\to_a_creator'), 'to_a_creator')
+  assert.equal(workspaceLabel('E:\\BaiduSyncdisk\\Stu\\to_a_creator\\'), 'to_a_creator')
+  assert.equal(workspaceLabel('/work/book'), 'book')
+  assert.equal(workspaceLabel('/work/book/'), 'book')
+})
+
+test('复制路径：按工作目录的分隔符拼绝对/相对路径，多选换行', () => {
+  assert.equal(nativeAbsolute('/book', 'a.md'), '/book/a.md')
+  assert.equal(nativeAbsolute('/book', 'vol/a.md'), '/book/vol/a.md')
+  assert.equal(nativeAbsolute('E:\\book', 'vol/a.md'), 'E:\\book\\vol\\a.md')
+  assert.equal(nativeAbsolute('E:\\book\\', 'a.md'), 'E:\\book\\a.md')
+  assert.equal(nativeRelative('/book', 'vol/a.md'), 'vol/a.md')
+  assert.equal(nativeRelative('E:\\book', 'vol/a.md'), 'vol\\a.md')
+  assert.equal(nativeRelative('E:\\book', ''), '.')
+  assert.equal(clipboardPaths('E:\\book', ['a.md', 'vol/b.md'], 'absolute'), 'E:\\book\\a.md\nE:\\book\\vol\\b.md')
+  assert.equal(clipboardPaths('/book', ['a.md', 'vol/b.md'], 'relative'), 'a.md\nvol/b.md')
+  assert.equal(tabClipboardPath('E:\\book', 'E:/book/vol/a.md', 'absolute'), 'E:\\book\\vol\\a.md')
+  assert.equal(tabClipboardPath('E:\\book', 'E:/book/vol/a.md', 'relative'), 'vol\\a.md')
+  assert.equal(tabClipboardPath('/book', '/other/a.md', 'relative'), '/other/a.md')
 })

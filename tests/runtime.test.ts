@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { monacoAmdConfig, monacoLocaleFor, monacoNlsUrl } from '../src/client/editor/runtime.ts'
+import { MonacoRuntime, monacoAmdConfig, monacoLocaleFor, monacoNlsUrl, type MonacoApi } from '../src/client/editor/runtime.ts'
 import { monacoVsRoot } from '../src/routes/assets.ts'
 
 test('Electron 里必须用 script 标签拉 HTTP 资源，不能走 Node 的 file://', () => {
@@ -35,4 +35,35 @@ test('monaco 0.57 的 zh-cn 语言包只写全局变量、没有 define()', () =
   const js = readFileSync(join(monacoVsRoot(import.meta.url), 'nls/lang/zh-cn.js'), 'utf8')
   assert.equal(/define\s*\(/u.test(js), false)
   assert.equal(js.includes('globalThis._VSCODE_NLS_MESSAGES'), true)
+})
+
+const SHARED = Symbol.for('dsh-cursor-edit-ui/monaco')
+const fakeApi = { editor: {} } as MonacoApi
+
+function runtimeWithFake(boot: () => Promise<MonacoApi> = async () => fakeApi): MonacoRuntime {
+  return new MonacoRuntime('/vs', undefined, boot)
+}
+
+test('已经 ready 后再 load：不回到 loading、不重拉、不通知', async () => {
+  const holder = globalThis as unknown as Record<symbol, unknown>
+  const previous = holder[SHARED]
+  holder[SHARED] = undefined
+  let boots = 0
+  try {
+    const runtime = runtimeWithFake(async () => {
+      boots += 1
+      return fakeApi
+    })
+    await runtime.load()
+    assert.equal(runtime.getState().status, 'ready')
+    assert.equal(boots, 1)
+    const statuses: string[] = []
+    runtime.subscribe(() => { statuses.push(runtime.getState().status) })
+    await runtime.load()
+    assert.equal(runtime.getState().status, 'ready')
+    assert.equal(boots, 1)
+    assert.deepEqual(statuses, [])
+  } finally {
+    holder[SHARED] = previous
+  }
 })

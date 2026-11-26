@@ -28,3 +28,14 @@ export function EntryIcon({ name, type, expanded }: { readonly name: string; rea
   if (FileTypeIcon === undefined || classifyFileType === undefined) return <SketchFile />
   return <FileTypeIcon kind={classifyFileType(name)} size={16} className="cui-icon" />
 }
+
+export function RefreshIcon(): ReactNode {
+  const Refresh = primitives.IconRefreshOutlineRegular
+  if (Refresh !== undefined) return <Refresh size={14} className="cui-icon" />
+  return (
+    <svg className="cui-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"
+        d="M14.5 8A6.5 6.5 0 1 1 13 3.6L14.5 5.1M14.5 1.5V5.1H10.9" />
+    </svg>
+  )
+}

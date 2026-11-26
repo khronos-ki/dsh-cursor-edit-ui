@@ -22,7 +22,7 @@ function anchorOf(editor: Monaco.editor.ICodeEditor, selection: Monaco.Selection
 }
 
 /**
- * 选区浮钮「Add to Chat  Ctrl+L」与同名动作。快捷键走 `addAction`，只在本编辑器生效；
+ * 选区浮钮「添加到对话  Ctrl+L」与同名动作。快捷键走 `addAction`，只在本编辑器生效；
  * 没有可引用的选区时浮钮不出、Ctrl+L 什么都不做（也不落回 Monaco 自带的扩选整行）。
  */
 export function installQuoteWidget(editor: Monaco.editor.IStandaloneCodeEditor, api: MonacoApi, options: QuoteWidgetOptions): () => void {

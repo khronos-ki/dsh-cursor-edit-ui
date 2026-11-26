@@ -9,6 +9,11 @@ export function baseName(key: string): string {
   return key.slice(key.lastIndexOf('/') + 1)
 }
 
+/** 工作区顶栏标题：绝对路径最后一段。 */
+export function workspaceLabel(root: string): string {
+  return baseName(root.replaceAll('\\', '/').replace(/\/+$/u, ''))
+}
+
 /** `key` 是 `ancestor` 本身或在它下面；根包含一切。 */
 export function isWithin(key: string, ancestor: string): boolean {
   return ancestor === '' || key === ancestor || key.startsWith(`${ancestor}/`)
@@ -69,4 +74,38 @@ export function relativeKey(root: string, absolute: string): string | undefined 
 /** 比较两个键用的形式：Windows 根下折成小写。 */
 export function keyFolder(root: string): (key: string) => string {
   return caseInsensitiveRoot(root) ? key => key.toLowerCase() : key => key
+}
+
+/** 剪贴板里的路径跟工作目录用同一套分隔符。 */
+function pathSep(root: string): '/' | '\\' {
+  return caseInsensitiveRoot(root) || root.includes('\\') ? '\\' : '/'
+}
+
+function withSep(key: string, sep: '/' | '\\'): string {
+  return sep === '/' ? key : key.split('/').join('\\')
+}
+
+export function nativeAbsolute(root: string, key: string): string {
+  const sep = pathSep(root)
+  const base = root.replace(/[\\/]+$/u, '')
+  if (key === '') return base === '' ? root : base
+  return `${base}${sep}${withSep(key, sep)}`
+}
+
+export function nativeRelative(root: string, key: string): string {
+  return key === '' ? '.' : withSep(key, pathSep(root))
+}
+
+export function clipboardPaths(root: string, keys: readonly string[], kind: 'absolute' | 'relative'): string {
+  const line = kind === 'absolute'
+    ? (key: string) => nativeAbsolute(root, key)
+    : (key: string) => nativeRelative(root, key)
+  return keys.map(line).join('\n')
+}
+
+export function tabClipboardPath(root: string | undefined, absolute: string, kind: 'absolute' | 'relative'): string {
+  if (root === undefined || root === '') return absolute
+  const key = relativeKey(root, absolute)
+  if (key === undefined) return absolute
+  return kind === 'absolute' ? nativeAbsolute(root, key) : nativeRelative(root, key)
 }

@@ -5,7 +5,13 @@
  * 浏览器端 `configForms.get(id)` 拿到同一份值的镜像，dsh 广播 `settings/document-updated`
  * 或写入被接受时镜像刷新、`subscribe` 回调。
  */
-import { decodeEditorConfig, type EditorConfig } from '../../shared/editor-config.ts'
+import {
+  DEFAULT_EDITOR_CONFIG,
+  EDITOR_CONFIG_FIELDS,
+  decodeEditorConfig,
+  sameEditorConfig,
+  type EditorConfig,
+} from '../../shared/editor-config.ts'
 
 export interface ConfigFormSnapshotLike {
   /** `unavailable`：dsh 没有提供这个命名空间（例如后台条目没启用）。 */
@@ -40,4 +46,15 @@ export function bindEditorConfig(form: ConfigFormLike, apply: (config: EditorCon
   const stop = form.subscribe(sync)
   sync()
   return stop
+}
+
+/** 热停用 / 卸载时把插件页设置写回默认；未就绪或只读时不动。 */
+export function resetEditorConfig(form: ConfigFormLike): Promise<boolean> {
+  const snapshot = form.getSnapshot()
+  if (snapshot.status !== 'ready' || !snapshot.writable) return Promise.resolve(false)
+  if (sameEditorConfig(decodeEditorConfig(snapshot.value), DEFAULT_EDITOR_CONFIG)) return Promise.resolve(true)
+  return form.mutate(
+    EDITOR_CONFIG_FIELDS.map(field => ({ op: 'set', path: [field], value: DEFAULT_EDITOR_CONFIG[field] })),
+    snapshot.revision,
+  )
 }

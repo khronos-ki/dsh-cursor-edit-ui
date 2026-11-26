@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  classifyImage, imageMime, isMarkdownPath, isPreviewShortcut, renderMarkdown, splitFrontmatter,
+  classifyImage, formatColorizedHtml, imageMime, isMarkdownPath, isPreviewShortcut, normalizeCodeLang, renderMarkdown, splitFrontmatter,
 } from '../src/client/editor/markdown.ts'
 
 test('只有 .md / .markdown / .mdx 可以预览', () => {
@@ -90,6 +90,34 @@ test('本地图片留占位等读盘，网络图片直接给地址，被拦的�
 test('属性值里的引号被转义', () => {
   const html = renderMarkdown('![a" onload="x](p.png)')
   assert.doesNotMatch(html, /" onload="/)
+})
+
+test('围栏代码块标注归一化后的语言，供 Monaco colorize 着色', () => {
+  assert.equal(normalizeCodeLang('PowerShell'), 'powershell')
+  assert.equal(normalizeCodeLang('ps1'), 'powershell')
+  assert.equal(normalizeCodeLang('bash'), 'shell')
+  assert.equal(normalizeCodeLang('sh'), 'shell')
+  assert.equal(normalizeCodeLang('ts title="a.ts"'), 'typescript')
+  assert.equal(normalizeCodeLang('js'), 'javascript')
+  assert.equal(normalizeCodeLang('py'), 'python')
+  assert.equal(normalizeCodeLang('yml'), 'yaml')
+  assert.equal(normalizeCodeLang('   '), undefined)
+  assert.equal(normalizeCodeLang(undefined), undefined)
+
+  const withLang = renderMarkdown('```ps1\n$env:A = "1"\n```\n')
+  assert.match(withLang, /<pre class="cui-md-pre"><code class="cui-md-code" data-lang="powershell">\$env:A = &quot;1&quot;<\/code><\/pre>/)
+
+  const plain = renderMarkdown('```\nplain text\n```\n')
+  assert.match(plain, /<pre class="cui-md-pre"><code class="cui-md-code">plain text<\/code><\/pre>/)
+  assert.doesNotMatch(plain, /data-lang=/)
+})
+
+test('Monaco colorize 输出里的不换行空格转普通空格并去掉末尾多余 br', () => {
+  const raw = '<span><span class="mtk8">#\u00a01.&nbsp;数据库</span></span><br/><span><span class="mtk1">go\u00a0test</span></span><br/>'
+  assert.equal(
+    formatColorizedHtml(raw),
+    '<span><span class="mtk8"># 1. 数据库</span></span><br/><span><span class="mtk1">go test</span></span>',
+  )
 })
 
 test('Ctrl+Shift+V（mac 为 Cmd）才算切换快捷键', () => {

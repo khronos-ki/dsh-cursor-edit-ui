@@ -2,26 +2,20 @@ import type { Translate, WorkspaceFilesRemote } from '../types.ts'
 import type { FsFollow } from '../shell/follow-fs.ts'
 import { fsFailureText, type FsCall, type FsOutcome } from './fs-client.ts'
 import { clickSelection, contextSelection, EMPTY_SELECTION, opensOnClick, type ClickModifiers } from './selection.ts'
-import { joinPath, listPath, TreeModel, type TreeRow } from './tree.ts'
-import { baseName, canDropInto, nameProblem, parentKey, topLevel } from './tree-paths.ts'
+import { joinPath, listPath, TreeModel, type TreeRow, type TreeSnapshot } from './tree.ts'
+import { baseName, canDropInto, clipboardPaths, keyFolder, nameProblem, parentKey, relativeKey, topLevel } from './tree-paths.ts'
 
 export type EditState =
   | { readonly kind: 'create'; readonly entry: 'file' | 'directory'; readonly dir: string }
   | { readonly kind: 'rename'; readonly key: string }
 
-export interface DeleteRequest {
-  /** 最外层的项。 */
-  readonly keys: readonly string[]
-  /** 其中有未保存修改的标签名。 */
-  readonly dirty: readonly string[]
-}
-
 export interface ExplorerView {
   readonly edit: EditState | undefined
-  readonly dialog: DeleteRequest | undefined
   readonly notice: { readonly seq: number; readonly text: string } | undefined
   /** 拖拽悬停的目标文件夹；根为空串。 */
   readonly dropTarget: string | undefined
+  /** 「在文件栏中定位」触发的滚入目标。 */
+  readonly revealed: { readonly seq: number; readonly key: string } | undefined
   readonly busy: boolean
 }
 
@@ -38,24 +32,30 @@ export interface MenuTarget {
 export interface ExplorerDeps {
   readonly list: WorkspaceFilesRemote['list']
   readonly fs: (call: FsCall) => Promise<FsOutcome>
-  readonly follow: Pick<FsFollow, 'dirtyUnder' | 'closeUnder' | 'moved'>
+  readonly follow: Pick<FsFollow, 'unsavedKeys' | 'closeUnder' | 'moved'>
+  /** 改名 / 移动前先把未写出的标签写盘；全部干净才继续。 */
+  readonly flush: (keys: readonly string[]) => Promise<boolean>
   /** `path` 是绝对路径。 */
   readonly open: (sessionId: string, path: string) => void
+  readonly clipboard: { writeText(text: string): Promise<void> }
+  readonly reveal: (sessionId: string, path: string) => Promise<FsOutcome>
   readonly t: Translate
 }
 
-const IDLE: ExplorerView = { edit: undefined, dialog: undefined, notice: undefined, dropTarget: undefined, busy: false }
+const IDLE: ExplorerView = { edit: undefined, notice: undefined, dropTarget: undefined, revealed: undefined, busy: false }
 
 /** 文件栏的状态与文件操作；界面只管画和转发事件。 */
 export class ExplorerController {
   readonly tree = new TreeModel()
   readonly #deps: ExplorerDeps
+  readonly #stash = new Map<string, TreeSnapshot>()
   #sessionId: string | undefined
   #root: string | undefined
   #abort: AbortController | undefined
   #view: ExplorerView = IDLE
   #dragging: readonly string[] = []
   #seq = 0
+  #locateSeq = 0
   readonly #listeners = new Set<() => void>()
 
   constructor(deps: ExplorerDeps) {
@@ -73,18 +73,41 @@ export class ExplorerController {
     return this.#sessionId
   }
 
-  /** 换会话或重新挂上：清空树、重读根。 */
+  /** 换项目换一份树；同一项目只换会话 id，展开状态留下。 */
   bind(sessionId: string | undefined, root: string | undefined): void {
+    const nextRoot = root === '' ? undefined : root
+    if (sessionId === this.#sessionId && nextRoot === this.#root) return
+    if (nextRoot === this.#root && nextRoot !== undefined) {
+      this.#sessionId = sessionId
+      this.#dragging = []
+      this.#patch({ dropTarget: undefined, edit: undefined })
+      return
+    }
+    this.#stashCurrent()
     this.#abort?.abort()
     this.#abort = undefined
     this.#sessionId = sessionId
-    this.#root = root === '' ? undefined : root
+    this.#root = nextRoot
     this.#dragging = []
     this.#set(IDLE)
-    this.tree.reset()
-    if (this.#sessionId === undefined || this.#root === undefined) return
+    if (this.#sessionId === undefined || this.#root === undefined) {
+      this.tree.reset()
+      return
+    }
+    const saved = this.#stash.get(this.#root)
     this.#abort = new AbortController()
+    if (saved !== undefined) {
+      this.tree.restore(saved)
+      void this.#refresh(this.tree.loadedDirs())
+      return
+    }
+    this.tree.reset()
     void this.load('')
+  }
+
+  #stashCurrent(): void {
+    if (this.#root === undefined) return
+    this.#stash.set(this.#root, this.tree.take())
   }
 
   unbind(): void {
@@ -118,6 +141,10 @@ export class ExplorerController {
     await Promise.all([...new Set(dirs)].filter(dir => loaded.has(dir) || this.tree.isExpanded(dir)).map(dir => this.load(dir, true)))
   }
 
+  async refresh(): Promise<void> {
+    await this.#refresh(['', ...this.tree.loadedDirs()])
+  }
+
   #abs(key: string): string {
     return listPath(this.#root ?? '', key)
   }
@@ -134,6 +161,58 @@ export class ExplorerController {
 
   clearSelection(): void {
     this.tree.setSelection(EMPTY_SELECTION)
+  }
+
+  /**
+   * 切到标签时展开祖先文件夹并列出该文件，好滚入视野。不改多选。
+   * `absolute` 是宿主绝对路径。
+   */
+  async locate(absolute: string): Promise<string | undefined> {
+    const sessionId = this.#sessionId
+    const root = this.#root
+    if (sessionId === undefined || root === undefined) return undefined
+    const key = relativeKey(root, absolute)
+    if (key === undefined || key === '') return undefined
+    const seq = ++this.#locateSeq
+    const fold = keyFolder(root)
+    const parts = key.split('/')
+    let dir = ''
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (seq !== this.#locateSeq || this.#sessionId !== sessionId) return undefined
+      if (this.tree.children(dir)?.status !== 'ready') {
+        await this.load(dir, this.tree.children(dir) !== undefined)
+        if (seq !== this.#locateSeq || this.#sessionId !== sessionId) return undefined
+      }
+      const node = this.tree.children(dir)
+      const segment = parts[i]
+      if (segment === undefined) return undefined
+      const name = node?.status === 'ready'
+        ? (node.entries.find(entry => fold(entry.name) === fold(segment))?.name ?? segment)
+        : segment
+      dir = joinPath(dir, name)
+      this.tree.expand(dir)
+    }
+    if (dir !== '' && this.tree.children(dir)?.status !== 'ready') {
+      if (seq !== this.#locateSeq || this.#sessionId !== sessionId) return undefined
+      await this.load(dir, this.tree.children(dir) !== undefined)
+      if (seq !== this.#locateSeq || this.#sessionId !== sessionId) return undefined
+    }
+    const last = parts.at(-1)
+    if (last === undefined) return undefined
+    const node = this.tree.children(dir)
+    const exact = node?.status === 'ready'
+      ? (node.entries.find(entry => fold(entry.name) === fold(last))?.name ?? last)
+      : last
+    return joinPath(dir, exact)
+  }
+
+  /** 标签右键「在文件栏中定位」：展开祖先文件夹、单选该文件并通知视图滚到中间。 */
+  async revealInTree(absolute: string): Promise<void> {
+    const key = await this.locate(absolute)
+    if (key === undefined) return
+    this.tree.setSelection({ items: [key], anchor: key })
+    this.#seq += 1
+    this.#patch({ revealed: { seq: this.#seq, key } })
   }
 
   /** 右键：先按规则改选择，再给出菜单目标。 */
@@ -157,9 +236,8 @@ export class ExplorerController {
     this.#patch({ edit: { kind: 'create', entry, dir } })
   }
 
-  beginRename(key: string): void {
-    const dirty = this.#dirty([key])
-    if (dirty) return
+  async beginRename(key: string): Promise<void> {
+    if (!(await this.#ensureClean([key]))) return
     this.#patch({ edit: { kind: 'rename', key } })
   }
 
@@ -207,23 +285,31 @@ export class ExplorerController {
     return true
   }
 
-  requestDelete(keys: readonly string[]): void {
-    const top = topLevel(keys)
-    if (top.length === 0) return
-    this.#patch({ dialog: { keys: top, dirty: this.#deps.follow.dirtyUnder(this.#root ?? '', top) } })
+  async copyPaths(keys: readonly string[], kind: 'absolute' | 'relative'): Promise<void> {
+    if (keys.length === 0 || this.#root === undefined) return
+    try {
+      await this.#deps.clipboard.writeText(clipboardPaths(this.#root, keys, kind))
+    } catch (error) {
+      this.#notify(this.#deps.t('fs.failed', { message: error instanceof Error ? error.message : String(error) }))
+    }
   }
 
-  cancelDelete(): void {
-    if (!this.#view.busy) this.#patch({ dialog: undefined })
-  }
-
-  async confirmDelete(): Promise<void> {
-    const dialog = this.#view.dialog
+  async reveal(key: string): Promise<void> {
     const sessionId = this.#sessionId
-    if (dialog === undefined || sessionId === undefined || this.#view.busy) return
+    if (sessionId === undefined || this.#root === undefined) return
+    const outcome = await this.#deps.reveal(sessionId, this.#abs(key))
+    if (sessionId !== this.#sessionId) return
+    if (!outcome.ok) this.#fail(outcome, baseName(key))
+  }
+
+  /** 立刻删，不确认。 */
+  async requestDelete(keys: readonly string[]): Promise<void> {
+    const top = topLevel(keys)
+    const sessionId = this.#sessionId
+    if (top.length === 0 || sessionId === undefined || this.#view.busy) return
     this.#patch({ busy: true })
     let failure: { outcome: FsOutcome & { ok: false }; key: string } | undefined
-    for (const key of dialog.keys) {
+    for (const key of top) {
       const outcome = await this.#deps.fs({ sessionId, op: 'delete', path: this.#abs(key) })
       if (sessionId !== this.#sessionId) return
       if (outcome.ok || outcome.code === 'not-found') {
@@ -232,9 +318,9 @@ export class ExplorerController {
       }
       if (!outcome.ok) failure ??= { outcome, key }
     }
-    this.#patch({ busy: false, dialog: undefined })
+    this.#patch({ busy: false })
     if (failure !== undefined) this.#fail(failure.outcome, baseName(failure.key))
-    await this.#refresh(dialog.keys.map(parentKey))
+    await this.#refresh(top.map(parentKey))
   }
 
   /** @returns 拖走哪些项：拖的是选中项就拖全部选中项，否则只拖这一项并选中它。 */
@@ -272,7 +358,7 @@ export class ExplorerController {
     const valid = canDropInto(this.#dragging, dir)
     this.endDrag()
     const sessionId = this.#sessionId
-    if (!valid || sessionId === undefined || this.#view.busy || this.#dirty(sources)) return
+    if (!valid || sessionId === undefined || this.#view.busy || !(await this.#ensureClean(sources))) return
     this.#patch({ busy: true })
     const touched = new Set<string>([dir])
     for (const source of sources) {
@@ -296,12 +382,11 @@ export class ExplorerController {
     if (this.#view.notice?.seq === seq) this.#patch({ notice: undefined })
   }
 
-  /** 改名、移动前挡下有未保存修改的文件：标签跟着换路径时不能丢内容。 */
-  #dirty(keys: readonly string[]): boolean {
-    const titles = this.#deps.follow.dirtyUnder(this.#root ?? '', keys)
-    if (titles.length === 0) return false
-    this.#notify(this.#deps.t('fs.saveFirst', { name: titles.join('、') }))
-    return true
+  /** 改名、移动前先写出还在编辑器里的字。 */
+  async #ensureClean(keys: readonly string[]): Promise<boolean> {
+    const unsaved = this.#deps.follow.unsavedKeys(this.#root ?? '', keys)
+    if (unsaved.length === 0) return true
+    return await this.#deps.flush(unsaved)
   }
 
   #fail(outcome: FsOutcome & { ok: false }, name: string): void {

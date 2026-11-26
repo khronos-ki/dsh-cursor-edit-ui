@@ -107,7 +107,17 @@ export interface PlatformContext {
   readonly locale: LocaleService
   readonly theme: ThemeService
   readonly documentPreviews: DocumentPreviews
-  readonly remote: { readonly workspaceFiles: WorkspaceFilesRemote }
+  readonly remote: {
+    readonly workspaceFiles: WorkspaceFilesRemote
+    $on?(event: 'plugin-manager/operation', listener: (operation: {
+      readonly phase: string
+      readonly reason: string
+      readonly target: string | null
+    }) => void): Disposable
+    readonly pluginManager?: {
+      listBundles(): Promise<readonly { readonly name: string; readonly installed: boolean }[]>
+    }
+  }
   readonly connection: ConnectionService
   readonly logger: PlatformLogger
   on(event: 'theme/change', listener: () => void): Disposable
@@ -158,7 +168,7 @@ export type DocumentBody = (props: DocumentBodyProps) => ReactNode
 
 /** root 作用域的会话表；没有「当前会话」，当前会话见 shell/current-session.ts。 */
 export interface SessionsSnapshot {
-  readonly byId: Readonly<Record<string, { readonly cwd?: string } | undefined>>
+  readonly byId: Readonly<Record<string, { readonly cwd?: string; readonly blank?: boolean } | undefined>>
   /** `pending` 时列表还没读完，`byId` 不全。 */
   readonly phase?: 'pending' | 'ready'
 }
