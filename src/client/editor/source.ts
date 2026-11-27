@@ -3,7 +3,7 @@ import type { ConnectionService, Translate, WorkspaceFilesRemote } from '../type
 
 export type ReadOutcome =
   | { readonly ok: true; readonly text: string; readonly version: string; readonly absolutePath: string }
-  | { readonly ok: false; readonly message: string; readonly code?: 'not-found' }
+  | { readonly ok: false; readonly message: string; readonly code?: 'not-found' | 'not-text' }
 
 const MISSING_CODES = new Set(['not-found', 'ENOENT', 'not_found', 'FileNotFound', 'file-not-found', 'ENTRY_NOT_FOUND'])
 const MISSING_TEXT = /no entry at|enoent|no such file|nothing at|no file at|does not exist/iu
@@ -25,9 +25,17 @@ export async function readText(
   path: string,
   signal: AbortSignal,
 ): Promise<ReadOutcome> {
-  const result = await files.readBytes(sessionId, path, {}, signal)
+  let result
+  try {
+    result = await files.readBytes(sessionId, path, {}, signal)
+  } catch (error) {
+    const raw = error instanceof Error ? error.message : String(error)
+    return isMissingRead(undefined, raw)
+      ? { ok: false, code: 'not-found', message: t('error.readFailed') }
+      : { ok: false, message: t('error.readFailed') }
+  }
   if (!result.ok) {
-    const message = t('error.readFailed', { message: result.error.message })
+    const message = t('error.readFailed')
     return isMissingRead(result.error.code, result.error.message)
       ? { ok: false, code: 'not-found', message }
       : { ok: false, message }
@@ -36,7 +44,7 @@ export async function readText(
     const text = new TextDecoder('utf-8', { fatal: true }).decode(result.value.data)
     return { ok: true, text, version: result.value.version, absolutePath: result.value.absolutePath }
   } catch {
-    return { ok: false, message: t('error.notText') }
+    return { ok: false, code: 'not-text', message: t('error.notText') }
   }
 }
 

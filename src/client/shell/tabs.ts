@@ -1,6 +1,9 @@
 /** 编辑器区显示 Monaco 还是 Markdown 预览；关标签即忘，重开回到编辑。 */
 export type TabView = 'edit' | 'preview'
 
+/** 编辑区中间占位：文件不在，或不是文本。 */
+export type EditorBlank = 'missing' | 'not-text'
+
 export interface OpenTab {
   readonly key: string
   readonly sessionId: string
@@ -15,17 +18,20 @@ export interface TabsSnapshot {
   readonly tabs: readonly OpenTab[]
   readonly active: string | undefined
   readonly error: string | undefined
-  /** 点开的文件已经不在：编辑区不显示上一个文件。 */
-  readonly missing: boolean
+  /** 点开的文件已经不在、或不是文本：编辑区不显示上一个文件。 */
+  readonly blank: EditorBlank | undefined
   /** 当前会话工作目录；用来把标签绝对路径收成相对路径。 */
   readonly cwd: string | undefined
   /** 点标签（含再点当前标签）递增，文件树用来再滚一次。 */
   readonly locateAt: number
 }
 
-/** 编辑区中间占位：缺失优先于「待选择文件」；有当前文件则不占位。 */
-export function editorPlaceholder(active: string | undefined, missing: boolean): 'missing' | 'idle' | undefined {
-  if (missing) return 'missing'
+/** 编辑区中间占位：缺失 / 非文本优先于「待选择文件」；有当前文件则不占位。 */
+export function editorPlaceholder(
+  active: string | undefined,
+  blank: EditorBlank | undefined,
+): EditorBlank | 'idle' | undefined {
+  if (blank !== undefined) return blank
   if (active === undefined) return 'idle'
   return undefined
 }
@@ -71,7 +77,7 @@ function titleOf(path: string): string {
   return path.replaceAll('\\', '/').split('/').pop() ?? path
 }
 
-const EMPTY: TabsSnapshot = { sessionId: undefined, tabs: [], active: undefined, error: undefined, missing: false, cwd: undefined, locateAt: 0 }
+const EMPTY: TabsSnapshot = { sessionId: undefined, tabs: [], active: undefined, error: undefined, blank: undefined, cwd: undefined, locateAt: 0 }
 
 /** 工作台标签页。有工作目录时按项目共用；没有则按会话分开。只有当前桶的标签进快照。 */
 export class WorkbenchTabs {
@@ -79,7 +85,7 @@ export class WorkbenchTabs {
   #sessionId: string | undefined
   #cwd: string | undefined
   #error: string | undefined
-  #missing = false
+  #blank: EditorBlank | undefined
   #locateAt = 0
   #snapshot: TabsSnapshot = EMPTY
   readonly #listeners = new Set<() => void>()
@@ -100,7 +106,7 @@ export class WorkbenchTabs {
     this.#sessionId = sessionId
     this.#cwd = nextCwd
     this.#error = undefined
-    this.#missing = false
+    this.#blank = undefined
     // 工作目录刚出现：把按会话暂存的标签归到这个项目，不把 A 项目的文件搬去 B。
     if (prevCwd === undefined && nextCwd !== undefined && prevSession !== undefined) this.#move(prevSession, nextCwd)
     const nextStore = sessionId === undefined ? undefined : this.#storeKey(sessionId)
@@ -119,8 +125,11 @@ export class WorkbenchTabs {
     }
     entry.active = key
     this.#error = undefined
-    this.#missing = false
-    if (sessionId === this.#sessionId) this.#emit()
+    this.#blank = undefined
+    if (sessionId === this.#sessionId) {
+      this.#locateAt += 1
+      this.#emit()
+    }
     return key
   }
 
@@ -128,17 +137,26 @@ export class WorkbenchTabs {
     const entry = this.#current()
     if (entry === undefined || !entry.tabs.some(tab => tab.key === key)) return
     entry.active = key
-    this.#missing = false
+    this.#blank = undefined
     this.#locateAt += 1
     this.#emit()
   }
 
   /** 文件不在了：标签条可留着其它文件，编辑区不再显示上一个文件的正文。 */
   showMissing(): void {
+    this.#showBlank('missing')
+  }
+
+  /** 不是文本：不打开标签、不读盘，编辑区只留一句提示。 */
+  showNotText(): void {
+    this.#showBlank('not-text')
+  }
+
+  #showBlank(kind: EditorBlank): void {
     const entry = this.#current()
     if (entry !== undefined) entry.active = undefined
     this.#error = undefined
-    this.#missing = true
+    this.#blank = kind
     this.#emit()
   }
 
@@ -252,7 +270,7 @@ export class WorkbenchTabs {
       tabs: entry === undefined ? [] : [...entry.tabs],
       active: entry?.active,
       error: this.#error,
-      missing: this.#missing,
+      blank: this.#blank,
       cwd: this.#cwd,
       locateAt: this.#locateAt,
     }

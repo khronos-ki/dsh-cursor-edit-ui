@@ -80,3 +80,19 @@ export function diffBlocks(base: readonly string[], current: readonly string[]):
   }
   return blocks
 }
+
+export interface DiffStats {
+  readonly added: number
+  readonly deleted: number
+}
+
+/** 汇总所有改动块的新增与删除行数。 */
+export function diffStats(blocks: readonly Block[]): DiffStats {
+  let added = 0
+  let deleted = 0
+  for (const block of blocks) {
+    added += block.count
+    deleted += block.baseLines.length
+  }
+  return { added, deleted }
+}

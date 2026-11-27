@@ -1,13 +1,18 @@
 import type { Documents } from '../editor/documents.ts'
 import type { MonacoApi } from '../editor/runtime.ts'
 import { isMissingRead, type ReadOutcome } from '../editor/source.ts'
+import { joinRoot } from '../quote/reference.ts'
+import { isMediaPath } from '../../shared/media.ts'
 import { tabKey, type WorkbenchTabs } from './tabs.ts'
+import { isTextPath } from './text-files.ts'
 
 export interface OpenFileDeps {
   readonly load: () => Promise<MonacoApi>
   readonly read: (sessionId: string, path: string, signal: AbortSignal) => Promise<ReadOutcome>
   readonly documents: Pick<Documents, 'ensure' | 'applyDiskText' | 'dispose'>
-  readonly tabs: Pick<WorkbenchTabs, 'open' | 'setError' | 'showMissing' | 'close' | 'getSnapshot'>
+  readonly tabs: Pick<WorkbenchTabs, 'open' | 'setError' | 'showMissing' | 'showNotText' | 'close' | 'getSnapshot'>
+  /** 读失败给界面的统一文案，不带路径或底层原因。 */
+  readonly readFailed: string
 }
 
 function foldPath(path: string): string {
@@ -38,6 +43,15 @@ function dropMissing(deps: OpenFileDeps, path: string): void {
  */
 export function createOpenFile(deps: OpenFileDeps): (sessionId: string, path: string) => Promise<string | undefined> {
   return async (sessionId, path) => {
+    if (isMediaPath(path)) {
+      const absolute = joinRoot(deps.tabs.getSnapshot().cwd, path)
+      deps.tabs.open(sessionId, absolute)
+      return tabKey(sessionId, absolute)
+    }
+    if (!isTextPath(path)) {
+      deps.tabs.showNotText()
+      return undefined
+    }
     const controller = new AbortController()
     let api: MonacoApi
     let outcome: ReadOutcome
@@ -49,7 +63,7 @@ export function createOpenFile(deps: OpenFileDeps): (sessionId: string, path: st
         dropMissing(deps, path)
         return undefined
       }
-      deps.tabs.setError(message)
+      deps.tabs.setError(deps.readFailed)
       return undefined
     }
     if (!outcome.ok) {
@@ -57,7 +71,11 @@ export function createOpenFile(deps: OpenFileDeps): (sessionId: string, path: st
         dropMissing(deps, path)
         return undefined
       }
-      deps.tabs.setError(outcome.message)
+      if (outcome.code === 'not-text') {
+        deps.tabs.showNotText()
+        return undefined
+      }
+      deps.tabs.setError(deps.readFailed)
       return undefined
     }
     const key = tabKey(sessionId, outcome.absolutePath)

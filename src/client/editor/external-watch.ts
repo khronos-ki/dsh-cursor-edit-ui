@@ -75,6 +75,16 @@ export class ExternalWatch {
     this.sync([])
   }
 
+  /** 改名 / 移动 / 删除前先退订受影响标签的监听，释放 Windows 目录句柄。 */
+  drop(keys: readonly string[]): void {
+    for (const key of keys) {
+      const watch = this.#watches.get(key)
+      if (watch === undefined) continue
+      watch.controller.abort()
+      this.#watches.delete(key)
+    }
+  }
+
   async #follow(watch: Watch): Promise<void> {
     const { signal } = watch.controller
     let ready = false

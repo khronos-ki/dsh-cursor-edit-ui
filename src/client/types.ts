@@ -83,7 +83,10 @@ export interface WorkspaceFilesRemote {
   ): Promise<RemoteResult<{ readonly absolutePath: string; readonly version: string; readonly data: Uint8Array }>>
   /** dsh 自带文件树用绝对路径逐层调用（根为会话 `cwd`）。 */
   list(sessionId: string, path: string, signal?: AbortSignal): Promise<RemoteResult<WorkspaceDirectoryListing>>
-  /** 先来一帧 `ready`（监听已生效），之后每次失效一帧，带当时的版本；中止 `signal` 即退订。 */
+  /**
+   * 先来一帧 `ready`（监听已生效），之后每次失效一帧，带当时的版本；中止 `signal` 即退订。
+   * 文件可按 version 跳过；目录每帧都要重列（子项变化不一定改目录 version）。
+   */
   changes(sessionId: string, path: string, signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame>
 }
 
@@ -144,6 +147,7 @@ export interface TabInfo {
     /** 标签页关闭时中止。 */
     readonly signal: AbortSignal
     readonly navigation: { readonly revision: number; readonly params: unknown }
+    readonly actions?: { readonly close?: () => void }
   }
 }
 

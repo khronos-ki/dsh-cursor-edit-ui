@@ -21,6 +21,7 @@ export interface DocumentState {
 }
 
 interface Entry {
+  key: string
   state: DocumentState
   model: Monaco.editor.ITextModel | undefined
   savedAlternativeVersionId: number
@@ -98,7 +99,7 @@ export class Documents {
     const state: DocumentState = {
       sessionId, path, phase: 'idle', version: undefined, dirty: false, saving: false, conflict: undefined, message: undefined,
     }
-    this.#entries.set(tabId, { state, model: undefined, savedAlternativeVersionId: 0, loadedRevision: -1, viewState: null })
+    this.#entries.set(tabId, { key: tabId, state, model: undefined, savedAlternativeVersionId: 0, loadedRevision: -1, viewState: null })
     this.#emit()
     return state
   }
@@ -139,7 +140,7 @@ export class Documents {
     if (entry.model === undefined) {
       const uri = api.Uri.from({ scheme: 'dsh-cursor-edit-ui', path: `/${encodeURIComponent(tabId)}` })
       const model = api.editor.createModel(text, languageFor(api, entry.state.path), uri)
-      model.onDidChangeContent(() => { this.#refreshDirty(tabId) })
+      model.onDidChangeContent(() => { this.#refreshDirty(entry.key) })
       entry.model = model
     } else {
       const model = entry.model
@@ -183,6 +184,26 @@ export class Documents {
 
   viewState(tabId: string): Monaco.editor.ICodeEditorViewState | null {
     return this.#entries.get(tabId)?.viewState ?? null
+  }
+
+  /** 文件改名 / 移走：原地把条目与 Monaco model 挪到新键，保留光标、滚动与撤销历史。 */
+  retarget(fromKey: string, toKey: string, path: string, version?: string): boolean {
+    const entry = this.#entries.get(fromKey)
+    if (entry === undefined) return false
+    if (fromKey !== toKey) {
+      const existing = this.#entries.get(toKey)
+      if (existing !== undefined) existing.model?.dispose()
+      this.#entries.delete(fromKey)
+      entry.key = toKey
+      this.#entries.set(toKey, entry)
+    }
+    entry.state = {
+      ...entry.state,
+      path,
+      ...(version === undefined ? {} : { version }),
+    }
+    this.#emit()
+    return true
   }
 
   dispose(tabId: string): void {

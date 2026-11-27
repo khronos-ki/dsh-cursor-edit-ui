@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { diffBlocks, sameLines, toLines } from '../src/client/review/line-diff.ts'
+import { diffBlocks, diffStats, sameLines, toLines } from '../src/client/review/line-diff.ts'
 
 test('按 Monaco 口径切行：去掉 \\r，换行结尾多一个空行', () => {
   assert.deepEqual(toLines('a\r\nb\n'), ['a', 'b', ''])
@@ -57,4 +57,10 @@ test('随机内容：按块换回基线行能还原基线', () => {
 test('从空到有、从有到空', () => {
   assert.deepEqual(diffBlocks([''], ['a', 'b', '']), [{ baseStart: 0, baseLines: [], start: 0, count: 2 }])
   assert.deepEqual(diffBlocks(['a', ''], ['']), [{ baseStart: 0, baseLines: ['a'], start: 0, count: 0 }])
+})
+
+test('统计增删行数：汇总所有块的 count 与 baseLines 长度', () => {
+  const blocks = diffBlocks(['a', 'b', 'c', 'd'], ['a', 'B', 'B2', 'c'])
+  assert.deepEqual(diffStats(blocks), { added: 2, deleted: 2 })
+  assert.deepEqual(diffStats([]), { added: 0, deleted: 0 })
 })

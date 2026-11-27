@@ -76,6 +76,8 @@ test('文件不存在空状态有图标位', () => {
   const editor = readFileSync(new URL('../src/client/editor/WorkbenchEditor.tsx', import.meta.url), 'utf8')
   assert.match(editor, /editor\.missing/)
   assert.match(editor, /cui-editor-empty-icon/)
+  assert.match(editor, /MediaPane/)
+  assert.match(SHELL_STYLES, /\.cui-media-pane \{/)
 })
 
 test('当前行用底色标出、不画 Monaco 默认灰框', () => {

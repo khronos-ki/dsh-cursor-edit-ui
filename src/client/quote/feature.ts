@@ -3,11 +3,13 @@ import type { Documents } from '../editor/documents.ts'
 import type { MonacoApi } from '../editor/runtime.ts'
 import type { LayoutStore } from '../shell/layout.ts'
 import type { WorkbenchTabs } from '../shell/tabs.ts'
+import type { PathsDragItem } from '../explorer/paths-drag.ts'
 import type {
   ConversationService, InputTriggersService, PlatformContext, QuoteTriggerSource, SessionsService, Translate,
   UiConversationService, UserTextRuleLike,
 } from '../types.ts'
 import { headerTemplate, matchSentQuote, serializeQuote, type SentQuote } from './codec.ts'
+import { addFileRefsToChat } from './file-ref.ts'
 import { addToChat, isInputActions, QUOTE_SOURCE, type ChatInput, type InputActionsLike } from './insert.ts'
 import { SessionInputs } from './inputs.ts'
 import { QuoteNotice } from './notice.ts'
@@ -43,6 +45,17 @@ export class QuoteFeature {
 
   readonly reportInput = (sessionId: string, inputActions: unknown): (() => void) =>
     isInputActions(inputActions) ? this.inputs.set(sessionId, inputActions) : () => {}
+
+  /** 文件栏拖到输入框：插入 dsh 原生 `@路径` 标签，不走选段引用、不走附件。 */
+  readonly addFiles = (sessionId: string, items: readonly PathsDragItem[]): void => {
+    const outcome = addFileRefsToChat(items, {
+      input: this.#input(sessionId),
+      actions: this.inputs.get(sessionId),
+    })
+    this.#deps.platform.logger.info('add files to chat: %s', outcome)
+    if (outcome === 'busy') this.notice.show(this.#deps.t('quote.busy'))
+    else if (outcome === 'unavailable') this.notice.show(this.#deps.t('quote.noInput'))
+  }
 
   readonly attach = (editor: Monaco.editor.IStandaloneCodeEditor, api: MonacoApi): (() => void) => installQuoteWidget(editor, api, {
     label: this.#deps.t('quote.add'),

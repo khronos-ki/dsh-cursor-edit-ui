@@ -248,6 +248,23 @@ html[data-creator-ui="on"] [data-conversation-header-corner] { margin-right: 8px
   text-align: center;
 }
 .cui-editor-empty-icon { width: 32px; height: 32px; flex: none; }
+.cui-media-pane {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+}
+.cui-media-pane video {
+  max-width: 100%;
+  max-height: 100%;
+  background: #000;
+}
+.cui-media-pane audio { width: min(480px, 100%); }
 .cui-md-bar {
   display: flex;
   align-items: center;

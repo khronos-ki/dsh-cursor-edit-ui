@@ -6,6 +6,7 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { HostServices, SandboxExecutionPolicyLike } from '../host-types.ts'
 import { containedPath } from '../shared/paths.ts'
 import { parseFsRequest, type FsFailureCode } from '../shared/protocol.ts'
+import { closeMediaStreamsUnder } from './media.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol/types' {
   interface RemoteErrorDetailsMap {
@@ -96,6 +97,24 @@ function sameEntry(a: BigIntStats, b: BigIntStats, pathA: string, pathB: string)
   return comparable(pathA) === comparable(pathB)
 }
 
+const RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES'])
+const RETRY_DELAY_MS = 30
+const RETRY_TRIES = 6
+
+/** Windows 下客户端刚退订 `changes` 时，后台 chokidar 关闭目录句柄是异步的；短暂重试等句柄释放。 */
+async function retryTransient(fn: () => Promise<void>): Promise<void> {
+  for (let i = 0; ; i++) {
+    try {
+      await fn()
+      return
+    } catch (error) {
+      const code = errnoOf(error)
+      if (i >= RETRY_TRIES || code === undefined || !RETRY_CODES.has(code)) throw error
+      await new Promise<void>(resolve => { setTimeout(resolve, RETRY_DELAY_MS) })
+    }
+  }
+}
+
 async function moveEntry(source: string, target: string, op: 'rename' | 'move'): Promise<void> {
   if (op === 'rename' && comparable(nodePath.dirname(source)) !== comparable(nodePath.dirname(target))) {
     throw fail('bad-request', 'rename keeps the parent folder; use move')
@@ -108,7 +127,10 @@ async function moveEntry(source: string, target: string, op: 'rename' | 'move'):
   if (existing !== undefined && !same) throw fail('exists', `"${target}" already exists`)
   if (!same && from.isDirectory() && isUnder(target, source)) throw fail('bad-request', 'cannot move a folder into itself')
   if (source === target) return
-  await rename(source, target)
+  await retryTransient(() => {
+    closeMediaStreamsUnder(source)
+    return rename(source, target)
+  })
 }
 
 function failureOf(error: unknown): RemoteError {
@@ -147,7 +169,10 @@ export async function runFsOp(services: FsOpsServices, args: unknown, options: F
     else if (op === 'mkdir') await mkdir(source)
     else if (op === 'delete') {
       if (await lstatIfPresent(source) === undefined) throw fail('not-found', `nothing at "${source}"`)
-      await rm(source, { recursive: true })
+      await retryTransient(() => {
+        closeMediaStreamsUnder(source)
+        return rm(source, { recursive: true })
+      })
     } else if (target !== undefined) await moveEntry(source, target, op)
   } catch (error) {
     if (error instanceof RemoteError) throw error

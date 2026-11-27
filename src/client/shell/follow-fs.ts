@@ -3,13 +3,19 @@ import type { MonacoApi } from '../editor/runtime.ts'
 import type { ReadOutcome } from '../editor/source.ts'
 import { listPath } from '../explorer/tree.ts'
 import { keyFolder, relativeKey } from '../explorer/tree-paths.ts'
+import { joinRoot } from '../quote/reference.ts'
+import { isMediaPath, transferMediaPlayback } from '../../shared/media.ts'
 import { tabKey, type OpenTab, type WorkbenchTabs } from './tabs.ts'
 
 export interface FollowDeps {
   readonly tabs: Pick<WorkbenchTabs, 'getSnapshot' | 'retarget' | 'close'>
-  readonly documents: Pick<Documents, 'state' | 'ensure' | 'applyDiskText' | 'dispose'>
+  readonly documents: Pick<Documents, 'state' | 'ensure' | 'applyDiskText' | 'dispose'> & {
+    readonly retarget?: Documents['retarget']
+  }
   readonly read: (sessionId: string, path: string, signal: AbortSignal) => Promise<ReadOutcome>
   readonly load: () => Promise<MonacoApi>
+  readonly unwatch?: (keys: readonly string[]) => void
+  readonly rewatch?: () => void
 }
 
 export interface AffectedTab {
@@ -68,14 +74,33 @@ export class FsFollow {
     }
   }
 
+  /** 改名 / 移动 / 删除前暂停受影响标签的文件监听，释放所在目录的句柄。 */
+  pauseUnder(root: string, keys: readonly string[]): void {
+    const hit = this.#under(root, keys).map(({ tab }) => tab.key)
+    if (hit.length > 0) this.#deps.unwatch?.(hit)
+  }
+
+  /** 文件操作结束后按当前标签恢复监听。 */
+  resume(): void {
+    this.#deps.rewatch?.()
+  }
+
   /** 改名 / 移走：按新路径重读，标签原位换过去；读不到就关掉。调用方已挡下有未保存修改的文件。 */
   async moved(root: string, from: string, to: string): Promise<void> {
     const { tabs, documents } = this.#deps
     const affected = this.#under(root, [from]).filter(({ tab }) => documents.state(tab.key)?.dirty !== true)
     if (affected.length === 0) return
-    const api = await this.#deps.load()
+    const hasText = affected.some(({ tab }) => !isMediaPath(tab.path))
+    const api = hasText ? await this.#deps.load() : undefined
     for (const { tab, key } of affected) {
-      const outcome = await this.#deps.read(tab.sessionId, listPath(root, movedKey(root, key, from, to)), new AbortController().signal)
+      const nextKey = movedKey(root, key, from, to)
+      if (isMediaPath(tab.path)) {
+        const nextPath = joinRoot(root, nextKey)
+        transferMediaPlayback(tab.path, nextPath)
+        tabs.retarget(tab.key, nextPath)
+        continue
+      }
+      const outcome = await this.#deps.read(tab.sessionId, listPath(root, nextKey), new AbortController().signal)
       if (!outcome.ok) {
         tabs.close(tab.key)
         documents.dispose(tab.key)
@@ -83,9 +108,13 @@ export class FsFollow {
       }
       const next = tabKey(tab.sessionId, outcome.absolutePath)
       if (next === tab.key) continue
-      // 先备好新文档再换标签，编辑器不会落到没有文档的标签上。
+      // 优先原地迁移已加载的文档与 Monaco model（光标、滚动、撤销栈不断）；未加载过再走新建流程。
+      if (documents.retarget?.(tab.key, next, outcome.absolutePath, outcome.version) === true) {
+        tabs.retarget(tab.key, outcome.absolutePath)
+        continue
+      }
       documents.ensure(next, tab.sessionId, outcome.absolutePath)
-      documents.applyDiskText(next, api, outcome.text, outcome.version, 0)
+      documents.applyDiskText(next, api!, outcome.text, outcome.version, 0)
       tabs.retarget(tab.key, outcome.absolutePath)
       documents.dispose(tab.key)
     }

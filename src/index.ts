@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { HostServices, SettingsServiceLike } from './host-types.ts'
 import { monacoVsRoot, registerAssetRoute } from './routes/assets.ts'
+import { registerMediaRoute } from './routes/media.ts'
 import { EditRemoteService } from './routes/write.ts'
 import { PLUGIN_NAME, REMOTE_NAMESPACE } from './shared/protocol.ts'
 
@@ -15,6 +16,7 @@ export function apply(ctx: Context): void {
   const vsRoot = monacoVsRoot(import.meta.url)
 
   ctx.effect(() => registerAssetRoute(services, vsRoot), 'dsh-cursor-edit-ui: monaco assets')
+  ctx.effect(() => registerMediaRoute(services), 'dsh-cursor-edit-ui: media')
 
   ctx.effect(() => {
     const dispose = services.root.reflect.provide(REMOTE_NAMESPACE, new EditRemoteService(services))

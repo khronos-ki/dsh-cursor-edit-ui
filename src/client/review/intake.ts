@@ -71,7 +71,14 @@ export class TurnIntake {
         deps.logger.info('dsh-cursor-edit-ui: %s 已在轮次结束后再次改动，跳过审改动', outcome.absolutePath)
         continue
       }
-      if (!sameLines(base, toLines(outcome.text))) deps.pending.offer(sessionId, outcome.absolutePath, base)
+      const current = toLines(outcome.text)
+      if (!sameLines(base, current)) {
+        deps.pending.offer(sessionId, outcome.absolutePath, base, {
+          current,
+          version: outcome.version,
+          eol: outcome.text.includes('\r\n') ? '\r\n' : '\n',
+        })
+      }
     }
   }
 }

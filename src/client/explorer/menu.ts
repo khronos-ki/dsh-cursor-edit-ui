@@ -49,7 +49,7 @@ export function bindMenuDismiss(close: () => void): () => void {
 /** 本插件自己的目标类别：菜单里只有文件栏的几项，不混进 dsh 对 `file` 的通用操作。 */
 export const MENU_KIND = 'dsh-cursor-edit-ui.explorer'
 
-/** 多选：复制路径 + 删除。单项再加新建、重命名、在资源管理器中显示。空白处只有两个新建。 */
+/** 多选：复制路径 + 删除。单项再加新建、重命名、在资源管理器中显示。删除单独一组、永远在最底。空白处只有两个新建。 */
 export function menuActions(controller: Pick<ExplorerController, 'sessionId' | 'beginCreate' | 'beginRename' | 'requestDelete' | 'copyPaths' | 'reveal'>,
   t: Translate, target: MenuTarget): MenuActionLike[] {
   if (target.sessionId !== controller.sessionId) return []
@@ -70,9 +70,9 @@ export function menuActions(controller: Pick<ExplorerController, 'sessionId' | '
   return [
     ...create,
     { id: 'rename', label: t('menu.rename'), separatorBefore: true, run: () => { controller.beginRename(key) } },
-    { id: 'delete', label: t('menu.delete'), danger: true, run: () => { void controller.requestDelete([key]) } },
     { id: 'copy-path', label: t('menu.copyPath'), separatorBefore: true, run: () => { void controller.copyPaths([key], 'absolute') } },
     { id: 'copy-relative', label: t('menu.copyRelative'), run: () => { void controller.copyPaths([key], 'relative') } },
     { id: 'reveal', label: t('menu.reveal'), run: () => { void controller.reveal(key) } },
+    remove([key]),
   ]
 }

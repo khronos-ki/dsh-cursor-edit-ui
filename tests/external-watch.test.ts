@@ -230,3 +230,20 @@ test('订阅失败只记日志', async () => {
   assert.equal(env.log.length, 1)
   assert.match(env.log[0]!, /^warn /)
 })
+
+test('drop 临时退订指定标签，sync 后按当前标签恢复订阅', () => {
+  const env = setup()
+  env.open('k')
+  env.open('k2')
+  const tab2 = { key: 'k2', sessionId: 's1', path: '/b.md' }
+  env.watch.sync([TAB, tab2])
+  const firstA = env.feed('s1', '/a.md')
+  const firstB = env.feed('s1', '/b.md')
+  env.watch.drop(['k'])
+  assert.equal(firstA.signal?.aborted, true)
+  assert.equal(firstB.signal?.aborted, false)
+  env.watch.sync([TAB, tab2])
+  assert.notEqual(env.feed('s1', '/a.md'), firstA)
+  assert.equal(env.feed('s1', '/a.md').signal?.aborted, false)
+  assert.equal(env.feed('s1', '/b.md'), firstB)
+})

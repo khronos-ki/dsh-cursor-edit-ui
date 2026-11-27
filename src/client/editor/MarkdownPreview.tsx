@@ -61,7 +61,7 @@ export function MarkdownPreview(props: MarkdownPreviewProps): ReactNode {
         if (controller.signal.aborted) return
         if (!result.ok) {
           image.dataset.failed = 'true'
-          image.title = t('preview.imageFailed', { path: local, message: result.error.message })
+          image.title = t('preview.imageFailed')
           return
         }
         const url = URL.createObjectURL(new Blob([result.value.data as Uint8Array<ArrayBuffer>], { type: imageMime(result.value.absolutePath) }))

@@ -154,7 +154,7 @@ test('文件不存在：清掉当前标签，不把上一个文件继续当作�
   tabs.setError('old')
   tabs.showMissing()
   const snap = tabs.getSnapshot()
-  assert.equal(snap.missing, true)
+  assert.equal(snap.blank, 'missing')
   assert.equal(snap.active, undefined)
   assert.equal(snap.error, undefined)
   assert.deepEqual(snap.tabs.map(t => t.path), ['/a.md'])
@@ -167,19 +167,33 @@ test('再打开或点标签时退出缺失空状态', () => {
   tabs.open('s1', '/b.md')
   tabs.showMissing()
   tabs.activate(a)
-  assert.equal(tabs.getSnapshot().missing, false)
+  assert.equal(tabs.getSnapshot().blank, undefined)
   assert.equal(tabs.getSnapshot().active, a)
   tabs.showMissing()
   tabs.open('s1', '/c.md')
-  assert.equal(tabs.getSnapshot().missing, false)
+  assert.equal(tabs.getSnapshot().blank, undefined)
   assert.equal(tabs.getSnapshot().active, tabKey('s1', '/c.md'))
 })
 
-test('编辑区占位：缺失优先于待选择，有当前文件则不占位', () => {
-  assert.equal(editorPlaceholder(undefined, true), 'missing')
-  assert.equal(editorPlaceholder('/a.md', true), 'missing')
-  assert.equal(editorPlaceholder(undefined, false), 'idle')
-  assert.equal(editorPlaceholder('/a.md', false), undefined)
+test('非文本：清掉当前标签，编辑区走提示空状态', () => {
+  const tabs = new WorkbenchTabs()
+  tabs.setSession('s1')
+  tabs.open('s1', '/a.md')
+  tabs.setError('old')
+  tabs.showNotText()
+  const snap = tabs.getSnapshot()
+  assert.equal(snap.blank, 'not-text')
+  assert.equal(snap.active, undefined)
+  assert.equal(snap.error, undefined)
+  assert.deepEqual(snap.tabs.map(t => t.path), ['/a.md'])
+})
+
+test('编辑区占位：缺失 / 非文本优先于待选择，有当前文件则不占位', () => {
+  assert.equal(editorPlaceholder(undefined, 'missing'), 'missing')
+  assert.equal(editorPlaceholder('/a.md', 'missing'), 'missing')
+  assert.equal(editorPlaceholder(undefined, 'not-text'), 'not-text')
+  assert.equal(editorPlaceholder(undefined, undefined), 'idle')
+  assert.equal(editorPlaceholder('/a.md', undefined), undefined)
 })
 
 test('视图没变不通知；别的会话的标签不受影响', () => {
@@ -198,13 +212,16 @@ test('视图没变不通知；别的会话的标签不受影响', () => {
   assert.equal(viewOf(tabs, a), 'preview')
 })
 
-test('再点当前标签也发出定位序号，文件树好再滚一次', () => {
+test('再点当前标签或再打开当前文件也发出定位序号，文件树好再滚一次', () => {
   const tabs = new WorkbenchTabs()
   tabs.setSession('s1')
   const a = tabs.open('s1', '/a.md')
   const first = tabs.getSnapshot().locateAt
   tabs.activate(a)
-  assert.ok(tabs.getSnapshot().locateAt > first)
+  const second = tabs.getSnapshot().locateAt
+  assert.ok(second > first)
+  tabs.open('s1', '/a.md')
+  assert.ok(tabs.getSnapshot().locateAt > second)
 })
 
 test('标签栏滚轮：纵向滚轮转成横向位移，触控板横向优先，行模式按行高换算', () => {

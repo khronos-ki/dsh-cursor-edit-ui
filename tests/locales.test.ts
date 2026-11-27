@@ -50,6 +50,26 @@ test('文件不存在时编辑区提示可能已被移动或删除', () => {
   assert.equal(en['editor.missing'], 'This file does not exist. It may have been moved or deleted.')
 })
 
+test('读失败顶部只说读取失败，不带路径或底层原因', () => {
+  assert.equal(zh['error.readFailed'], '读取失败')
+  assert.equal(en['error.readFailed'], 'Could not read this file')
+  assert.equal(zh['preview.imageFailed'], '图片读取失败')
+  assert.doesNotMatch(zh['error.readFailed'], /\{message\}|\{path\}/)
+  assert.doesNotMatch(zh['preview.imageFailed'], /\{message\}|\{path\}/)
+})
+
+test('非文本给提示；音视频播不了时另说', () => {
+  assert.equal(zh['editor.notText'], '这不是文本文件，无法在编辑器中打开')
+  assert.equal(zh['editor.mediaFailed'], '无法播放此文件')
+  assert.equal(en['editor.notText'], 'This is not a text file and cannot be opened in the editor.')
+  assert.equal(en['editor.mediaFailed'], 'This file cannot be played.')
+})
+
+test('待审文件列表标题具备中英文案', () => {
+  assert.equal(zh['review.files'], '{n} 个文件')
+  assert.equal(en['review.files'], '{n} files')
+})
+
 test('插件页简介：口号后空一行，三条编号，末行可具体体验', () => {
   const zhMeta = JSON.parse(readFileSync(new URL('../locale/zh.json', import.meta.url), 'utf8')) as { meta: { description: string } }
   const enMeta = JSON.parse(readFileSync(new URL('../locale/en.json', import.meta.url), 'utf8')) as { meta: { description: string } }

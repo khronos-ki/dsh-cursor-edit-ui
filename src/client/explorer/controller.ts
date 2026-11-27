@@ -1,5 +1,6 @@
-import type { Translate, WorkspaceFilesRemote } from '../types.ts'
+import type { PlatformLogger, Translate, WorkspaceFilesRemote } from '../types.ts'
 import type { FsFollow } from '../shell/follow-fs.ts'
+import { TreeDirWatch } from './dir-watch.ts'
 import { fsFailureText, type FsCall, type FsOutcome } from './fs-client.ts'
 import { clickSelection, contextSelection, EMPTY_SELECTION, opensOnClick, type ClickModifiers } from './selection.ts'
 import { joinPath, listPath, TreeModel, type TreeRow, type TreeSnapshot } from './tree.ts'
@@ -32,7 +33,7 @@ export interface MenuTarget {
 export interface ExplorerDeps {
   readonly list: WorkspaceFilesRemote['list']
   readonly fs: (call: FsCall) => Promise<FsOutcome>
-  readonly follow: Pick<FsFollow, 'unsavedKeys' | 'closeUnder' | 'moved'>
+  readonly follow: Pick<FsFollow, 'unsavedKeys' | 'closeUnder' | 'moved'> & Partial<Pick<FsFollow, 'pauseUnder' | 'resume'>>
   /** 改名 / 移动前先把未写出的标签写盘；全部干净才继续。 */
   readonly flush: (keys: readonly string[]) => Promise<boolean>
   /** `path` 是绝对路径。 */
@@ -40,6 +41,8 @@ export interface ExplorerDeps {
   readonly clipboard: { writeText(text: string): Promise<void> }
   readonly reveal: (sessionId: string, path: string) => Promise<FsOutcome>
   readonly t: Translate
+  readonly changes?: WorkspaceFilesRemote['changes']
+  readonly logger?: Pick<PlatformLogger, 'info' | 'warn'>
 }
 
 const IDLE: ExplorerView = { edit: undefined, notice: undefined, dropTarget: undefined, revealed: undefined, busy: false }
@@ -57,9 +60,22 @@ export class ExplorerController {
   #seq = 0
   #locateSeq = 0
   readonly #listeners = new Set<() => void>()
+  readonly #watch: TreeDirWatch
+  readonly #dirty = new Set<string>()
+  readonly #reading = new Map<string, Promise<void>>()
 
   constructor(deps: ExplorerDeps) {
     this.#deps = deps
+    this.#watch = new TreeDirWatch({
+      changes: (sessionId, path, signal) => {
+        const follow = this.#deps.changes
+        if (follow === undefined) return (async function* () {})()
+        return follow(sessionId, path, signal)
+      },
+      onInvalidate: dir => { this.#invalidate(dir) },
+      onAbsent: dir => { this.#dirGone(dir) },
+      ...(deps.logger === undefined ? {} : { logger: deps.logger }),
+    })
   }
 
   readonly getSnapshot = (): ExplorerView => this.#view
@@ -81,6 +97,7 @@ export class ExplorerController {
       this.#sessionId = sessionId
       this.#dragging = []
       this.#patch({ dropTarget: undefined, edit: undefined })
+      this.#syncWatches()
       return
     }
     this.#stashCurrent()
@@ -92,12 +109,14 @@ export class ExplorerController {
     this.#set(IDLE)
     if (this.#sessionId === undefined || this.#root === undefined) {
       this.tree.reset()
+      this.#syncWatches()
       return
     }
     const saved = this.#stash.get(this.#root)
     this.#abort = new AbortController()
     if (saved !== undefined) {
       this.tree.restore(saved)
+      this.#syncWatches()
       void this.#refresh(this.tree.loadedDirs())
       return
     }
@@ -121,6 +140,7 @@ export class ExplorerController {
     const signal = this.#abort?.signal
     if (sessionId === undefined || root === undefined || signal === undefined) return
     if (!quiet || this.tree.children(dir) === undefined) this.tree.setChildren(dir, { status: 'loading' })
+    this.#syncWatches()
     const failed = (message: string): void => {
       this.tree.setChildren(dir, { status: 'failed', message: this.#deps.t('explorer.loadFailed', { message }) })
     }
@@ -134,6 +154,7 @@ export class ExplorerController {
       if (signal.aborted) return
       failed(error instanceof Error ? error.message : String(error))
     }
+    if (!signal.aborted) this.#syncWatches()
   }
 
   async #refresh(dirs: Iterable<string>): Promise<void> {
@@ -153,7 +174,9 @@ export class ExplorerController {
     this.tree.setSelection(clickSelection(this.tree.selection(), order, row.path, mods))
     if (!opensOnClick(mods) || this.#sessionId === undefined) return
     if (row.type === 'directory') {
-      if (this.tree.toggle(row.path) && this.tree.children(row.path) === undefined) void this.load(row.path)
+      const open = this.tree.toggle(row.path)
+      this.#syncWatches()
+      if (open) void this.load(row.path, this.tree.children(row.path) !== undefined)
     } else if (row.type === 'file') {
       this.#deps.open(this.#sessionId, this.#abs(row.path))
     }
@@ -164,7 +187,7 @@ export class ExplorerController {
   }
 
   /**
-   * 切到标签时展开祖先文件夹并列出该文件，好滚入视野。不改多选。
+   * 切到标签或从对话打开文件时，展开祖先文件夹、列出并选中该文件，好滚入视野。
    * `absolute` 是宿主绝对路径。
    */
   async locate(absolute: string): Promise<string | undefined> {
@@ -191,6 +214,7 @@ export class ExplorerController {
         : segment
       dir = joinPath(dir, name)
       this.tree.expand(dir)
+      this.#syncWatches()
     }
     if (dir !== '' && this.tree.children(dir)?.status !== 'ready') {
       if (seq !== this.#locateSeq || this.#sessionId !== sessionId) return undefined
@@ -203,14 +227,15 @@ export class ExplorerController {
     const exact = node?.status === 'ready'
       ? (node.entries.find(entry => fold(entry.name) === fold(last))?.name ?? last)
       : last
-    return joinPath(dir, exact)
+    const target = joinPath(dir, exact)
+    this.tree.setSelection({ items: [target], anchor: target })
+    return target
   }
 
   /** 标签右键「在文件栏中定位」：展开祖先文件夹、单选该文件并通知视图滚到中间。 */
   async revealInTree(absolute: string): Promise<void> {
     const key = await this.locate(absolute)
     if (key === undefined) return
-    this.tree.setSelection({ items: [key], anchor: key })
     this.#seq += 1
     this.#patch({ revealed: { seq: this.#seq, key } })
   }
@@ -231,6 +256,7 @@ export class ExplorerController {
   beginCreate(dir: string, entry: 'file' | 'directory'): void {
     if (dir !== '') {
       this.tree.expand(dir)
+      this.#syncWatches()
       if (this.tree.children(dir) === undefined) void this.load(dir)
     }
     this.#patch({ edit: { kind: 'create', entry, dir } })
@@ -263,21 +289,31 @@ export class ExplorerController {
     }
     const dir = edit.kind === 'create' ? edit.dir : parentKey(edit.key)
     const key = joinPath(dir, trimmed)
-    this.#patch({ busy: true })
+    const snapshot = edit.kind === 'rename' ? this.tree.take() : undefined
+    if (edit.kind === 'rename') {
+      this.#pauseWatchesUnder([edit.key])
+      this.tree.remap(edit.key, key)
+      this.tree.setSelection({ items: [key], anchor: key })
+      this.#patch({ busy: true, edit: undefined })
+    } else {
+      this.#patch({ busy: true })
+    }
     const outcome = edit.kind === 'create'
       ? await this.#deps.fs({ sessionId, op: edit.entry === 'file' ? 'create' : 'mkdir', path: this.#abs(key) })
       : await this.#deps.fs({ sessionId, op: 'rename', path: this.#abs(edit.key), to: this.#abs(key) })
     if (sessionId !== this.#sessionId) return true
     if (!outcome.ok) {
-      this.#patch({ busy: false })
+      if (snapshot !== undefined) this.tree.restore(snapshot)
+      this.#patch({ busy: false, edit })
+      if (edit.kind === 'rename') this.#resumeWatches()
       this.#fail(outcome, edit.kind === 'rename' && outcome.code === 'not-found' ? baseName(edit.key) : trimmed)
       if (outcome.code === 'not-found') void this.#refresh([dir])
       return false
     }
     this.#patch({ busy: false, edit: undefined })
     if (edit.kind === 'rename') {
-      this.tree.remap(edit.key, key)
       await this.#deps.follow.moved(this.#root ?? '', edit.key, key)
+      this.#resumeWatches()
     }
     await this.#refresh([dir])
     this.tree.setSelection({ items: [key], anchor: key })
@@ -308,6 +344,7 @@ export class ExplorerController {
     const sessionId = this.#sessionId
     if (top.length === 0 || sessionId === undefined || this.#view.busy) return
     this.#patch({ busy: true })
+    this.#pauseWatchesUnder(top)
     let failure: { outcome: FsOutcome & { ok: false }; key: string } | undefined
     for (const key of top) {
       const outcome = await this.#deps.fs({ sessionId, op: 'delete', path: this.#abs(key) })
@@ -319,6 +356,7 @@ export class ExplorerController {
       if (!outcome.ok) failure ??= { outcome, key }
     }
     this.#patch({ busy: false })
+    this.#resumeWatches()
     if (failure !== undefined) this.#fail(failure.outcome, baseName(failure.key))
     await this.#refresh(top.map(parentKey))
   }
@@ -360,6 +398,7 @@ export class ExplorerController {
     const sessionId = this.#sessionId
     if (!valid || sessionId === undefined || this.#view.busy || !(await this.#ensureClean(sources))) return
     this.#patch({ busy: true })
+    this.#pauseWatchesUnder(sources)
     const touched = new Set<string>([dir])
     for (const source of sources) {
       const to = joinPath(dir, baseName(source))
@@ -374,7 +413,10 @@ export class ExplorerController {
       await this.#deps.follow.moved(this.#root ?? '', source, to)
     }
     this.#patch({ busy: false })
-    if (dir !== '') this.tree.expand(dir)
+    if (dir !== '') {
+      this.tree.expand(dir)
+    }
+    this.#resumeWatches()
     await this.#refresh(touched)
   }
 
@@ -387,6 +429,67 @@ export class ExplorerController {
     const unsaved = this.#deps.follow.unsavedKeys(this.#root ?? '', keys)
     if (unsaved.length === 0) return true
     return await this.#deps.flush(unsaved)
+  }
+
+  #syncWatches(): void {
+    if (this.#deps.changes === undefined || this.#sessionId === undefined || this.#root === undefined) {
+      this.#watch.sync(undefined)
+      return
+    }
+    this.#watch.sync({ sessionId: this.#sessionId, root: this.#root, dirs: this.tree.loadedDirs() })
+  }
+
+  /** 改名 / 移动 / 删除前先退订该文件夹与子文件夹、以及其下已打开标签的监听。 */
+  #pauseWatchesUnder(keys: readonly string[]): void {
+    if (this.#root === undefined) return
+    const fold = keyFolder(this.#root)
+    const folded = keys.map(fold)
+    const under = (dir: string): boolean => {
+      const mine = fold(dir)
+      return folded.some(base => mine === base || mine.startsWith(`${base}/`))
+    }
+    if (this.#deps.changes !== undefined && this.#sessionId !== undefined) {
+      this.#watch.sync({
+        sessionId: this.#sessionId,
+        root: this.#root,
+        dirs: this.tree.loadedDirs().filter(dir => !under(dir)),
+      })
+    }
+    this.#deps.follow.pauseUnder?.(this.#root, keys)
+  }
+
+  #resumeWatches(): void {
+    this.#syncWatches()
+    this.#deps.follow.resume?.()
+  }
+
+  #invalidate(dir: string): void {
+    if (this.#sessionId === undefined || this.#root === undefined) return
+    this.#dirty.add(dir)
+    if (this.#reading.has(dir)) return
+    const run = this.#drain(dir)
+    this.#reading.set(dir, run)
+  }
+
+  async #drain(dir: string): Promise<void> {
+    try {
+      while (this.#dirty.has(dir) && this.#sessionId !== undefined) {
+        this.#dirty.delete(dir)
+        await this.load(dir, true)
+      }
+    } finally {
+      this.#reading.delete(dir)
+    }
+  }
+
+  #dirGone(dir: string): void {
+    if (dir === '') {
+      this.#invalidate('')
+      return
+    }
+    this.tree.forget(dir)
+    this.#syncWatches()
+    this.#invalidate(parentKey(dir))
   }
 
   #fail(outcome: FsOutcome & { ok: false }, name: string): void {

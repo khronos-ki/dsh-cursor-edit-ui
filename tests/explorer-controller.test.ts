@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { ExplorerController, type ExplorerDeps } from '../src/client/explorer/controller.ts'
 import type { FsCall, FsOutcome } from '../src/client/explorer/fs-client.ts'
 import { menuActions } from '../src/client/explorer/menu.ts'
-import type { WorkspaceDirectoryEntry } from '../src/client/types.ts'
+import type { WorkspaceDirectoryEntry, WorkspaceFileWatchFrame } from '../src/client/types.ts'
 
 const ROOT = '/book'
 const t = (key: string, params?: Record<string, string | number>): string => params === undefined ? key : `${key}:${JSON.stringify(params)}`
@@ -158,12 +158,16 @@ test('拖拽：多选一起移进文件夹；不能拖进自己；重名提示',
 
 test('右键菜单：单项含复制与在资源管理器中显示；多选复制+删除；空白处只有新建', async () => {
   const h = await harness()
-  const ids = (key: string | null, keys: string[]) => menuActions(h.controller, t, { sessionId: 's1', key, keys, dir: '' }).map(a => a.id)
-  assert.deepEqual(ids('a.md', ['a.md', 'b.md']), ['copy-path', 'copy-relative', 'delete'])
-  assert.deepEqual(ids('a.md', ['a.md']), [
-    'new-file', 'new-folder', 'rename', 'delete', 'copy-path', 'copy-relative', 'reveal',
+  const items = (key: string | null, keys: string[]) =>
+    menuActions(h.controller, t, { sessionId: 's1', key, keys, dir: '' }).map(a => [a.id, a.separatorBefore === true])
+  assert.deepEqual(items('a.md', ['a.md', 'b.md']), [
+    ['copy-path', false], ['copy-relative', false], ['delete', true],
   ])
-  assert.deepEqual(ids(null, []), ['new-file', 'new-folder'])
+  assert.deepEqual(items('a.md', ['a.md']), [
+    ['new-file', false], ['new-folder', false], ['rename', true],
+    ['copy-path', true], ['copy-relative', false], ['reveal', false], ['delete', true],
+  ])
+  assert.deepEqual(items(null, []), [['new-file', false], ['new-folder', false]])
   assert.deepEqual(menuActions(h.controller, t, { sessionId: 'other', key: null, keys: [], dir: '' }), [])
 })
 
@@ -212,7 +216,7 @@ test('右键点在未选中的项上：只选它', async () => {
   assert.deepEqual(h.controller.menuTarget(rowOf(h, 'vol'))?.keys, ['vol'])
 })
 
-test('定位文件夹里的文件：展开祖先并列出，不改选择', async () => {
+test('定位文件夹里的文件：展开祖先、列出并选中当前文件', async () => {
   const h = await harness()
   const order = h.controller.tree.rows().map(r => r.path)
   h.controller.click(rowOf(h, 'a.md'), { toggle: false, range: false }, order)
@@ -220,7 +224,7 @@ test('定位文件夹里的文件：展开祖先并列出，不改选择', async
   await h.controller.locate('/book/vol/1.md')
   assert.equal(h.controller.tree.isExpanded('vol'), true)
   assert.ok(h.controller.tree.rows().some(r => r.path === 'vol/1.md'))
-  assert.deepEqual(h.controller.tree.selection().items, ['a.md'])
+  assert.deepEqual(h.controller.tree.selection(), { items: ['vol/1.md'], anchor: 'vol/1.md' })
   await h.controller.locate('/book/vol/ch/ghost.md')
   assert.equal(h.controller.tree.isExpanded('vol/ch'), true)
 })
@@ -273,6 +277,177 @@ test('快速切到另一个文件时，上一次定位不再展开旧路径的�
   assert.ok(!listed.includes('/book/vol/ch'))
 })
 
+class Feed {
+  readonly frames: WorkspaceFileWatchFrame[] = []
+  signal: AbortSignal | undefined
+  #wake: (() => void) | undefined
+  push(frame: WorkspaceFileWatchFrame): void {
+    this.frames.push(frame)
+    this.#wake?.()
+  }
+  async *iterate(signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame> {
+    this.signal = signal
+    while (!signal.aborted) {
+      const frame = this.frames.shift()
+      if (frame !== undefined) {
+        yield frame
+        continue
+      }
+      await new Promise<void>((resolve) => {
+        this.#wake = resolve
+        signal.addEventListener('abort', () => { resolve() }, { once: true })
+      })
+    }
+  }
+}
+
+const flush = (): Promise<void> => new Promise(resolve => { setTimeout(resolve, 0) })
+
+test('磁盘变化：根目录自动重列新文件；展开才订子目录，收起退订', async () => {
+  const listing: Record<string, WorkspaceDirectoryEntry[]> = {
+    '/book': [{ name: 'vol', type: 'directory' }, { name: 'a.md', type: 'file' }],
+    '/book/vol': [{ name: '1.md', type: 'file' }],
+  }
+  const feeds = new Map<string, Feed>()
+  const listed: string[] = []
+  const controller = new ExplorerController({
+    list: async (_sessionId, path) => {
+      listed.push(path)
+      return { ok: true, value: { path, entries: listing[path] ?? [], truncated: false } }
+    },
+    fs: async () => ({ ok: true }),
+    follow: { unsavedKeys: () => [], closeUnder: () => {}, moved: async () => {} },
+    flush: async () => true,
+    open: () => {},
+    clipboard: { writeText: async () => {} },
+    reveal: async () => ({ ok: true }),
+    changes: (sessionId, path, signal) => {
+      const feed = new Feed()
+      feeds.set(`${sessionId} ${path}`, feed)
+      return feed.iterate(signal)
+    },
+    t,
+  })
+  controller.bind('s1', ROOT)
+  await flush()
+  assert.ok(feeds.has('s1 /book'))
+  assert.equal(feeds.has('s1 /book/vol'), false)
+  listing['/book'] = [...listing['/book']!, { name: 'new.md', type: 'file' }]
+  feeds.get('s1 /book')!.push({ kind: 'change', change: { absolutePath: '/book', version: 'v2' } })
+  await flush()
+  assert.ok(controller.tree.rows().some(row => row.path === 'new.md'))
+
+  controller.click(controller.tree.rows().find(r => r.path === 'vol')!, { toggle: false, range: false }, controller.tree.rows().map(r => r.path))
+  await flush()
+  assert.ok(feeds.has('s1 /book/vol'))
+  const volSignal = feeds.get('s1 /book/vol')!.signal
+  controller.click(controller.tree.rows().find(r => r.path === 'vol')!, { toggle: false, range: false }, controller.tree.rows().map(r => r.path))
+  await flush()
+  assert.equal(volSignal?.aborted, true)
+  controller.unbind()
+})
+
+test('目录被删：忘掉该夹并重列父目录', async () => {
+  const listing: Record<string, WorkspaceDirectoryEntry[]> = {
+    '/book': [{ name: 'vol', type: 'directory' }, { name: 'a.md', type: 'file' }],
+    '/book/vol': [{ name: '1.md', type: 'file' }],
+  }
+  const feeds = new Map<string, Feed>()
+  const controller = new ExplorerController({
+    list: async (_sessionId, path) => ({ ok: true, value: { path, entries: listing[path] ?? [], truncated: false } }),
+    fs: async () => ({ ok: true }),
+    follow: { unsavedKeys: () => [], closeUnder: () => {}, moved: async () => {} },
+    flush: async () => true,
+    open: () => {},
+    clipboard: { writeText: async () => {} },
+    reveal: async () => ({ ok: true }),
+    changes: (sessionId, path, signal) => {
+      const feed = new Feed()
+      feeds.set(`${sessionId} ${path}`, feed)
+      return feed.iterate(signal)
+    },
+    t,
+  })
+  controller.bind('s1', ROOT)
+  await flush()
+  controller.click(controller.tree.rows().find(r => r.path === 'vol')!, { toggle: false, range: false }, controller.tree.rows().map(r => r.path))
+  await flush()
+  listing['/book'] = [{ name: 'a.md', type: 'file' }]
+  feeds.get('s1 /book/vol')!.push({ kind: 'change', change: { absolutePath: '/book/vol', absent: true } })
+  await flush()
+  assert.equal(controller.tree.isExpanded('vol'), false)
+  assert.ok(!controller.tree.rows().some(row => row.path === 'vol' || row.path.startsWith('vol/')))
+  controller.unbind()
+})
+
+test('同一目录连续失效时，在途 list 结束后再多列一次', async () => {
+  let release!: () => void
+  let hang = false
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const listed: string[] = []
+  const feeds = new Map<string, Feed>()
+  const controller = new ExplorerController({
+    list: async (_sessionId, path) => {
+      listed.push(path)
+      if (hang && path === '/book') await gate
+      return { ok: true, value: { path, entries: LISTING[path] ?? [], truncated: false } }
+    },
+    fs: async () => ({ ok: true }),
+    follow: { unsavedKeys: () => [], closeUnder: () => {}, moved: async () => {} },
+    flush: async () => true,
+    open: () => {},
+    clipboard: { writeText: async () => {} },
+    reveal: async () => ({ ok: true }),
+    changes: (sessionId, path, signal) => {
+      const feed = new Feed()
+      feeds.set(`${sessionId} ${path}`, feed)
+      return feed.iterate(signal)
+    },
+    t,
+  })
+  controller.bind('s1', ROOT)
+  await flush()
+  listed.length = 0
+  hang = true
+  feeds.get('s1 /book')!.push({ kind: 'change', change: { absolutePath: '/book', version: 'a' } })
+  await flush()
+  feeds.get('s1 /book')!.push({ kind: 'change', change: { absolutePath: '/book', version: 'b' } })
+  await flush()
+  assert.equal(listed.filter(path => path === '/book').length, 1)
+  release()
+  await flush()
+  await flush()
+  assert.equal(listed.filter(path => path === '/book').length, 2)
+  controller.unbind()
+})
+
+test('同一项目换会话：目录监听改订新会话', async () => {
+  const feeds = new Map<string, Feed>()
+  const controller = new ExplorerController({
+    list: async (_sessionId, path) => ({ ok: true, value: { path, entries: LISTING[path] ?? [], truncated: false } }),
+    fs: async () => ({ ok: true }),
+    follow: { unsavedKeys: () => [], closeUnder: () => {}, moved: async () => {} },
+    flush: async () => true,
+    open: () => {},
+    clipboard: { writeText: async () => {} },
+    reveal: async () => ({ ok: true }),
+    changes: (sessionId, path, signal) => {
+      const feed = new Feed()
+      feeds.set(`${sessionId} ${path}`, feed)
+      return feed.iterate(signal)
+    },
+    t,
+  })
+  controller.bind('s1', ROOT)
+  await flush()
+  const first = feeds.get('s1 /book')!.signal
+  controller.bind('s2', ROOT)
+  await flush()
+  assert.equal(first?.aborted, true)
+  assert.ok(feeds.has('s2 /book'))
+  controller.unbind()
+})
+
 test('刷新：重列根目录与已展开目录，保留展开态和选择', async () => {
   const listed: string[] = []
   const deps: ExplorerDeps = {
@@ -300,4 +475,103 @@ test('刷新：重列根目录与已展开目录，保留展开态和选择', as
   assert.deepEqual(new Set(listed), new Set(['/book', '/book/vol']))
   assert.equal(controller.tree.isExpanded('vol'), true)
   assert.deepEqual(controller.tree.selection().items, ['a.md'])
+})
+
+test('重命名文件夹前先退订该夹及子夹监听与打开标签监听，改名后再按新路径订回', async () => {
+  const listing: Record<string, WorkspaceDirectoryEntry[]> = {
+    '/book': [{ name: 'vol', type: 'directory' }, { name: 'a.md', type: 'file' }],
+    '/book/vol': [{ name: 'ch', type: 'directory' }, { name: '1.md', type: 'file' }],
+    '/book/vol/ch': [],
+    '/book/1.vol': [{ name: 'ch', type: 'directory' }, { name: '1.md', type: 'file' }],
+    '/book/1.vol/ch': [],
+  }
+  const feeds = new Map<string, Feed>()
+  const events: string[] = []
+  let volAbortedDuringFs = false
+  let chAbortedDuringFs = false
+  const controller = new ExplorerController({
+    list: async (_sessionId, path) => ({ ok: true, value: { path, entries: listing[path] ?? [], truncated: false } }),
+    fs: async (call) => {
+      events.push(`fs:${call.op}`)
+      volAbortedDuringFs = feeds.get('s1 /book/vol')?.signal?.aborted === true
+      chAbortedDuringFs = feeds.get('s1 /book/vol/ch')?.signal?.aborted === true
+      listing['/book'] = [{ name: '1.vol', type: 'directory' }, { name: 'a.md', type: 'file' }]
+      return { ok: true }
+    },
+    follow: {
+      unsavedKeys: () => [],
+      closeUnder: () => {},
+      moved: async () => { events.push('moved') },
+      pauseUnder: (_root, keys) => { events.push(`pause:${keys.join(',')}`) },
+      resume: () => { events.push('resume') },
+    },
+    flush: async () => true,
+    open: () => {},
+    clipboard: { writeText: async () => {} },
+    reveal: async () => ({ ok: true }),
+    changes: (sessionId, path, signal) => {
+      const feed = new Feed()
+      feeds.set(`${sessionId} ${path}`, feed)
+      return feed.iterate(signal)
+    },
+    t,
+  })
+  controller.bind('s1', ROOT)
+  await flush()
+  controller.click(controller.tree.rows().find(r => r.path === 'vol')!, { toggle: false, range: false }, controller.tree.rows().map(r => r.path))
+  await flush()
+  controller.click(controller.tree.rows().find(r => r.path === 'vol/ch')!, { toggle: false, range: false }, controller.tree.rows().map(r => r.path))
+  await flush()
+  assert.equal(feeds.get('s1 /book/vol')?.signal?.aborted, false)
+  assert.equal(feeds.get('s1 /book/vol/ch')?.signal?.aborted, false)
+
+  await controller.beginRename('vol')
+  assert.equal(await controller.commitEdit('1.vol'), true)
+  assert.equal(volAbortedDuringFs, true)
+  assert.equal(chAbortedDuringFs, true)
+  assert.deepEqual(events, ['pause:vol', 'fs:rename', 'moved', 'resume'])
+  assert.equal(feeds.get('s1 /book/1.vol')?.signal?.aborted, false)
+  assert.equal(feeds.get('s1 /book/1.vol/ch')?.signal?.aborted, false)
+  controller.unbind()
+})
+
+test('重命名回车瞬间乐观更新树节点并收起输入框；后台失败则回滚树并恢复输入框', async () => {
+  const h = await harness()
+  let rowsDuringFs: string[] = []
+  let editDuringFs: unknown = 'unset'
+  const origFs = h.controller
+  void origFs
+  let failMode = false
+  const controller = new ExplorerController({
+    list: (_sessionId, path) => Promise.resolve({ ok: true, value: { path, entries: LISTING[path] ?? [], truncated: false } }),
+    fs: async () => {
+      rowsDuringFs = controller.tree.rows().map(r => r.path)
+      editDuringFs = controller.getSnapshot().edit
+      if (failMode) return { ok: false, code: 'fs-failed', message: 'busy' }
+      return { ok: true }
+    },
+    follow: { unsavedKeys: () => [], closeUnder: () => {}, moved: async () => {} },
+    flush: async () => true,
+    open: () => {},
+    clipboard: { writeText: async () => {} },
+    reveal: async () => ({ ok: true }),
+    t,
+  })
+  controller.bind('s1', ROOT)
+  await flush()
+
+  failMode = true
+  await controller.beginRename('vol')
+  assert.equal(await controller.commitEdit('1.vol'), false)
+  assert.deepEqual(rowsDuringFs, ['1.vol', 'a.md', 'b.md'])
+  assert.equal(editDuringFs, undefined)
+  // 失败后回滚回 vol 并恢复编辑态
+  assert.deepEqual(controller.tree.rows().map(r => r.path), ['vol', 'a.md', 'b.md'])
+  assert.deepEqual(controller.getSnapshot().edit, { kind: 'rename', key: 'vol' })
+
+  failMode = false
+  assert.equal(await controller.commitEdit('1.vol'), true)
+  assert.deepEqual(rowsDuringFs, ['1.vol', 'a.md', 'b.md'])
+  assert.equal(editDuringFs, undefined)
+  assert.equal(controller.getSnapshot().edit, undefined)
 })

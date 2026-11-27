@@ -57,9 +57,9 @@ test('会话已释放（摘要 404）时什么也不记', async () => {
   assert.equal(pending.base('s1', 'E:\\work\\notes\\a.md'), undefined)
 })
 
-test('连续两轮未审：保留最早那轮的基线', async () => {
+test('连续两轮未审：保留最早那轮的基线，同时更新当前内容与增删统计', async () => {
   const second = { kind: 'text', path: 'notes\\a.md', display: 'notes/a.md', before: true, after: true, coarse: false,
-    hunks: [{ oldStart: 1, oldLines: 2, newStart: 1, newLines: 2, lines: [' x', '-new', '+newer'] }] }
+    hunks: [{ oldStart: 1, oldLines: 2, newStart: 1, newLines: 3, lines: [' x', '-new', '+newer', '+extra'] }] }
   const disk = { 'E:\\work\\notes\\a.md': 'x\nnew\n' }
   const { pending, deps } = harness({
     'api/changes.summary?sessionId=s1&seq=40': summary,
@@ -69,9 +69,32 @@ test('连续两轮未审：保留最早那轮的基线', async () => {
   }, disk)
   const intake = new TurnIntake(deps, 0)
   await intake.report({ sessionId: 's1', seq: 40, time: 1 })
-  disk['E:\\work\\notes\\a.md'] = 'x\nnewer\n'
+  assert.deepEqual(pending.listSession('s1'), [{
+    sessionId: 's1',
+    path: 'E:\\work\\notes\\a.md',
+    base: ['x', 'old', ''],
+    current: ['x', 'new', ''],
+    version: 'v1',
+    eol: '\n',
+    added: 1,
+    deleted: 1,
+  }])
+  disk['E:\\work\\notes\\a.md'] = 'x\nnewer\nextra\n'
   await intake.report({ sessionId: 's1', seq: 50, time: 2 })
   assert.deepEqual(pending.base('s1', 'E:\\work\\notes\\a.md'), ['x', 'old', ''])
+  assert.deepEqual(pending.listSession('s1'), [{
+    sessionId: 's1',
+    path: 'E:\\work\\notes\\a.md',
+    base: ['x', 'old', ''],
+    current: ['x', 'newer', 'extra', ''],
+    version: 'v1',
+    eol: '\n',
+    added: 2,
+    deleted: 1,
+  }])
+  // listSession 对未变状态返回稳定引用（供 useSyncExternalStore 使用）
+  assert.equal(pending.listSession('s1'), pending.listSession('s1'))
+  assert.equal(pending.listSession('none'), pending.listSession('none'))
 })
 
 test('会话没了：它的待审全部丢掉（视为已接受）', () => {

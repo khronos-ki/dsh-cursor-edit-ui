@@ -92,7 +92,7 @@ test('隐藏文件始终列出，并标成 hidden', () => {
   assert.deepEqual(rows.filter(r => r.hidden).map(r => r.path), ['.git', '.env'])
 })
 
-test('文件夹改名：展开状态、子项、选择都换到新键', () => {
+test('文件夹改名：展开状态、子项、选择与父目录条目都换到新键，不等重列即可见', () => {
   const tree = sample()
   tree.setSelection({ items: ['vol/ch/1.md', 'a.md'], anchor: 'vol/ch' })
   tree.remap('vol', 'book')
@@ -100,6 +100,7 @@ test('文件夹改名：展开状态、子项、选择都换到新键', () => {
   assert.equal(tree.isExpanded('vol'), false)
   assert.equal(tree.children('book/ch')?.status, 'ready')
   assert.deepEqual(tree.selection(), { items: ['book/ch/1.md', 'a.md'], anchor: 'book/ch' })
+  assert.deepEqual(tree.rows().map(r => r.path), ['.git', 'book', 'book/ch', 'book/ch/1.md', '.env', 'a.md'])
 })
 
 test('删掉的文件夹连同子项、展开、选择一起忘掉；已读目录列表跟着变', () => {
@@ -111,6 +112,15 @@ test('删掉的文件夹连同子项、展开、选择一起忘掉；已读目�
   assert.equal(tree.isExpanded('vol'), false)
   assert.deepEqual(tree.selection(), { items: ['a.md'], anchor: undefined })
   assert.deepEqual(tree.loadedDirs(), [''])
+})
+
+test('收起父目录时 loadedDirs 不含其下子目录，再展开时恢复', () => {
+  const tree = sample()
+  assert.deepEqual(tree.loadedDirs().sort(), ['', 'vol', 'vol/ch'])
+  tree.toggle('vol')
+  assert.deepEqual(tree.loadedDirs(), [''])
+  tree.toggle('vol')
+  assert.deepEqual(tree.loadedDirs().sort(), ['', 'vol', 'vol/ch'])
 })
 
 test('空文件夹给新建入口，正在该目录新建时不给，加载失败也不给', () => {

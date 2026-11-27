@@ -10,7 +10,9 @@ import { editorPlaceholder, tabWheelDelta, visibleTabScrollLeft, type TabView, t
 import { fontFamilyForFile, type AppearanceStore } from './appearance.ts'
 import type { Autosave } from './autosave.ts'
 import { isMarkdownPath, isPreviewShortcut } from './markdown.ts'
+import { MediaPane } from './MediaPane.tsx'
 import { MarkdownPreview } from './MarkdownPreview.tsx'
+import { isMediaPath } from '../../shared/media.ts'
 import type { MonacoApi, MonacoRuntime } from './runtime.ts'
 import { saveDocument, type SaveDeps } from './save.ts'
 
@@ -69,9 +71,10 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
     const appearance = useSyncExternalStore(deps.appearance.subscribe, deps.appearance.getSnapshot, deps.appearance.getSnapshot)
     const revealRevision = useSyncExternalStore(deps.quote.reveal.subscribe, deps.quote.reveal.getSnapshot, deps.quote.reveal.getSnapshot)
     const quoteNotice = useSyncExternalStore(deps.quote.notice.subscribe, deps.quote.notice.getSnapshot, deps.quote.notice.getSnapshot)
-    const placeholder = editorPlaceholder(active, snap.missing)
+    const placeholder = editorPlaceholder(active, snap.blank)
     const activeTab = placeholder === undefined ? snap.tabs.find(tab => tab.key === active) : undefined
     const markdown = activeTab !== undefined && isMarkdownPath(activeTab.path)
+    const media = activeTab !== undefined && isMediaPath(activeTab.path)
     const previewing = markdown && activeTab.view === 'preview'
     const fontFamily = fontFamilyForFile(markdown, appearance)
     const tabsRef = useRef<HTMLDivElement | null>(null)
@@ -169,6 +172,10 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
       const editor = editorRef.current
       if (editor === null) return
       if (shownRef.current === active && editor.getModel() === (model ?? null)) return
+      if (model !== undefined && editor.getModel() === model) {
+        shownRef.current = active
+        return
+      }
       const previous = shownRef.current
       if (previous !== undefined && previous !== active) documents.saveViewState(previous, editor.saveViewState())
       editor.setModel(model ?? null)
@@ -214,8 +221,8 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
       deps.reopen(state.sessionId, state.path)
     }
 
-    const notice = placeholder === 'missing' ? undefined : (snap.error ?? state?.message)
-    const conflict = placeholder === 'missing' ? undefined : state?.conflict
+    const notice = placeholder !== undefined ? undefined : (snap.error ?? state?.message)
+    const conflict = placeholder !== undefined ? undefined : state?.conflict
     return (
       <>
         <div className="cui-chrome">
@@ -248,7 +255,7 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
             setView(previewing ? 'edit' : 'preview')
           }}>
             <span className="cui-md-path" title={activeTab.path}>{relativeToRoot(snap.cwd, activeTab.path)}</span>
-            {previewing ? null : <deps.review.Bar active={active} />}
+            {previewing || media ? null : <deps.review.Bar active={active} />}
             {!markdown ? null : (
               <div className="cui-md-toggle" role="group">
                 {(['preview', 'edit'] as const).map(view => (
@@ -286,11 +293,11 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
         )}
         <div className="cui-editor-stage">
           <div className="cui-editor-host" ref={hostRef}
-            style={{ visibility: placeholder !== undefined || previewing ? 'hidden' : 'visible' }} />
+            style={{ visibility: placeholder !== undefined || previewing || media ? 'hidden' : 'visible' }} />
           {placeholder === undefined ? null : (
             <div className="cui-editor-empty">
               {placeholder === 'missing' ? <MissingFileIcon /> : null}
-              {t(placeholder === 'missing' ? 'editor.missing' : 'editor.empty')}
+              {t(placeholder === 'missing' ? 'editor.missing' : placeholder === 'not-text' ? 'editor.notText' : 'editor.empty')}
             </div>
           )}
           {quoteNotice === undefined ? null : <div className="cui-quote-notice" role="status">{quoteNotice.text}</div>}
@@ -298,6 +305,9 @@ export function createWorkbenchEditor(deps: WorkbenchEditorDeps): () => ReactNod
             <MarkdownPreview key={activeTab.key} files={deps.files} sessionId={activeTab.sessionId} path={activeTab.path}
               text={model?.getValue() ?? ''} t={t} colorize={colorize}
               onExit={() => { setView('edit') }} />
+          )}
+          {!media || activeTab === undefined || placeholder !== undefined ? null : (
+            <MediaPane sessionId={activeTab.sessionId} path={activeTab.path} t={t} />
           )}
         </div>
         {runtimeState.status === 'failed'

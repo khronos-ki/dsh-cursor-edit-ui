@@ -10,9 +10,12 @@ export const TEXT_EXTENSIONS = [
   'sh', 'bash', 'zsh', 'ps1', 'bat', 'cmd', 'sql', 'graphql', 'proto', 'dockerfile', 'gitignore',
 ] as const
 
-/** 文件名（含 `.gitignore` 这种点开头）是否落在文本接管范围。 */
+/** 文件名（含 `.gitignore` 这种点开头）是否落在文本接管范围。没有后缀的（Makefile、LICENSE）也当文本。 */
 export function isTextPath(path: string): boolean {
   const normalized = path.replaceAll('\\', '/').toLowerCase()
   const name = normalized.slice(normalized.lastIndexOf('/') + 1)
-  return TEXT_EXTENSIONS.some(extension => name.endsWith(`.${extension}`))
+  if (name === '' || name === '.' || name === '..') return false
+  if (TEXT_EXTENSIONS.some(extension => name.endsWith(`.${extension}`))) return true
+  const rest = name.startsWith('.') ? name.slice(1) : name
+  return rest !== '' && !rest.includes('.')
 }

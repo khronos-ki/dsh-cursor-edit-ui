@@ -79,17 +79,29 @@ export function referenceInsert(ref: QuoteRef): ReferenceInsert {
 }
 
 /**
- * 主路径：光标处插引用标签，成功后焦点回输入框。
+ * 先记下光标再聚焦再插。输入框未聚焦时 dsh 会 SKIP_DOM_SELECTION；
+ * 若先插后 `focus()`，浏览器把原生光标还原到标签前面。
+ */
+export function insertReferenceFocused(
+  input: ChatInput,
+  actions: InputActionsLike | undefined,
+  insert: ReferenceInsert,
+  alreadyFocused = false,
+): boolean {
+  const span = actions?.captureInsertion() ?? spanAtEnd(input.state.getSnapshot())
+  if (!alreadyFocused) input.focus()
+  return input.insertReference(insert, span)
+}
+
+/**
+ * 主路径：光标处插引用标签；先聚焦再插，光标落在标签后面。
  * 退路依次是引用块（`insertQuote`，首行带出处）与纯文本 Markdown 引用（`insertText`）。
  * dsh 拒绝（发送中、锁定）即 `busy`，不换路重试。
  */
 export function addToChat(ref: QuoteRef, deps: AddToChatDeps): AddToChatOutcome {
   const { input, actions } = deps
   if (input !== undefined && deps.referenceSource) {
-    const span = actions?.captureInsertion() ?? spanAtEnd(input.state.getSnapshot())
-    if (!input.insertReference(referenceInsert(ref), span)) return 'busy'
-    input.focus()
-    return 'reference'
+    return insertReferenceFocused(input, actions, referenceInsert(ref)) ? 'reference' : 'busy'
   }
   const insertQuote = actions?.insertQuote ?? input?.insertQuote.bind(input)
   if (insertQuote !== undefined) {

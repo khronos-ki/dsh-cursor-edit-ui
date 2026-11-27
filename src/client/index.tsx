@@ -73,7 +73,7 @@ export function apply(ctx: Context): void {
   const tabs = new WorkbenchTabs()
   const read = (sessionId: string, path: string, signal: AbortSignal): Promise<ReadOutcome> =>
     readText(platform.remote.workspaceFiles, t, sessionId, path, signal)
-  const openFile = createOpenFile({ load: () => runtime.load(), read, documents, tabs })
+  const openFile = createOpenFile({ load: () => runtime.load(), read, documents, tabs, readFailed: t('error.readFailed') })
   const sessionInherit = new SessionInherit()
   let sidebar: SidebarInherit | undefined
   platform.inject(['sidebarRight'], (scope) => {
@@ -93,7 +93,18 @@ export function apply(ctx: Context): void {
   const guard = new CloseGuard({ save: key => autosave.flush(key), documents, tabs })
   const quote = new QuoteFeature({ platform, t, tabs, documents, layout, openFile })
   quote.register()
-  const review = new ReviewFeature({ platform, t, tabs, documents, read, openFile, save: key => saveDocument(saveDeps, key, false) })
+  const review = new ReviewFeature({
+    platform,
+    t,
+    tabs,
+    documents,
+    layout,
+    session,
+    read,
+    write: request => writeText(platform.connection, t, request),
+    openFile,
+    save: key => saveDocument(saveDeps, key, false),
+  })
   review.register()
   let contextMenus: ContextMenusLike | undefined
   const Editor = createWorkbenchEditor({
@@ -103,22 +114,31 @@ export function apply(ctx: Context): void {
     review,
     openTabMenu: (key, point) => { contextMenus?.open<TabMenuTarget>({ kind: TAB_MENU_KIND, value: { key } }, point) },
   })
+  const watch = new ExternalWatch({
+    changes: (sessionId, path, signal) => platform.remote.workspaceFiles.changes(sessionId, path, signal),
+    read, load: () => runtime.load(), documents, logger: platform.logger,
+    onAbsent: (tab) => {
+      const wasActive = tabs.getSnapshot().active === tab.key
+      review.pending.drop(tab.sessionId, tab.path)
+      tabs.close(tab.key)
+      documents.dispose(tab.key)
+      if (wasActive && tabs.getSnapshot().active === undefined) tabs.showMissing()
+    },
+  })
+  const watched = () => tabs.getSnapshot().tabs.filter(tab => documents.state(tab.key) !== undefined)
   platform.effect(() => {
-    const watch = new ExternalWatch({
-      changes: (sessionId, path, signal) => platform.remote.workspaceFiles.changes(sessionId, path, signal),
-      read, load: () => runtime.load(), documents, logger: platform.logger,
-      onAbsent: (tab) => {
-        const wasActive = tabs.getSnapshot().active === tab.key
-        tabs.close(tab.key)
-        documents.dispose(tab.key)
-        if (wasActive && tabs.getSnapshot().active === undefined) tabs.showMissing()
-      },
-    })
-    watch.sync(tabs.getSnapshot().tabs)
-    const stop = tabs.subscribe(() => { watch.sync(tabs.getSnapshot().tabs) })
+    watch.sync(watched())
+    const stop = tabs.subscribe(() => { watch.sync(watched()) })
     return () => { stop(); watch.dispose() }
   }, 'dsh-cursor-edit-ui: external changes of open tabs')
-  const follow = new FsFollow({ tabs, documents, read, load: () => runtime.load() })
+  const follow = new FsFollow({
+    tabs,
+    documents,
+    read,
+    load: () => runtime.load(),
+    unwatch: keys => { watch.drop(keys) },
+    rewatch: () => { watch.sync(watched()) },
+  })
   const clipboard = { writeText: (text: string) => navigator.clipboard.writeText(text) }
   const reveal = (sessionId: string, path: string) => revealCall(platform.connection, sessionId, path)
   const explorer = new ExplorerController({
@@ -130,6 +150,8 @@ export function apply(ctx: Context): void {
     clipboard,
     reveal,
     t,
+    changes: (sessionId, path, signal) => platform.remote.workspaceFiles.changes(sessionId, path, signal),
+    logger: platform.logger,
   })
   platform.inject(['contextMenus'], (scope) => {
     const menus = (scope as unknown as { readonly contextMenus: ContextMenusLike }).contextMenus
@@ -164,6 +186,7 @@ export function apply(ctx: Context): void {
     tabs,
     t,
     openMenu: (target, point) => { contextMenus?.open({ kind: MENU_KIND, value: target }, point) },
+    addFilesToChat: (sessionId, items) => { quote.addFiles(sessionId, items) },
   })
   platform.effect(installShellStyles, 'dsh-cursor-edit-ui: shell styles')
   // 进入 creator UI 时读一次插槽注册表；之后只跟 dsh 的注册变化通知，不碰 dsh 的 DOM。

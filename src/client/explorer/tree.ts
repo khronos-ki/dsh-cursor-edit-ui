@@ -1,6 +1,6 @@
 import type { WorkspaceDirectoryEntry } from '../types.ts'
 import { EMPTY_SELECTION, remapSelection, type Selection } from './selection.ts'
-import { isHiddenName, isWithin, remapKey } from './tree-paths.ts'
+import { baseName, isHiddenName, isWithin, parentKey, remapKey } from './tree-paths.ts'
 
 export type Children =
   | { readonly status: 'loading' }
@@ -119,17 +119,64 @@ export class TreeModel {
     this.#emit()
   }
 
-  /** 已展开、且已读过的目录（含根）；文件操作后按它们重读。 */
+  /** 已展开、且祖先链也都展开、已读过的目录（含根）；文件操作与目录监听按它们工作。 */
   loadedDirs(): string[] {
-    return ['', ...this.#expanded].filter(dir => this.#children.has(dir))
+    return ['', ...this.#expanded].filter(dir => this.#children.has(dir) && this.#ancestorsExpanded(dir))
   }
 
-  /** 文件或文件夹改名 / 移走：展开状态、已读的子项、选择都换到新键下。 */
+  #ancestorsExpanded(dir: string): boolean {
+    let cur = dir
+    while (cur !== '') {
+      if (!this.#expanded.has(cur)) return false
+      const slash = cur.lastIndexOf('/')
+      cur = slash < 0 ? '' : cur.slice(0, slash)
+    }
+    return true
+  }
+
+  /** 文件或文件夹改名 / 移走：父目录条目、展开状态、已读的子项、选择都换到新键下。 */
   remap(from: string, to: string): void {
+    this.#remapParentEntries(from, to)
     this.#children = remapKeys(this.#children, from, to)
     this.#expanded = new Set([...this.#expanded].map(key => remapKey(key, from, to)))
     this.#selection = remapSelection(this.#selection, key => remapKey(key, from, to))
     this.#emit()
+  }
+
+  #remapParentEntries(from: string, to: string): void {
+    const fromDir = parentKey(from)
+    const fromName = baseName(from)
+    const toDir = parentKey(to)
+    const toName = baseName(to)
+    const srcNode = this.#children.get(fromDir)
+    const movedEntry = srcNode?.status === 'ready'
+      ? srcNode.entries.find(entry => entry.name === fromName)
+      : undefined
+    const fallbackType: WorkspaceDirectoryEntry['type'] = this.#children.has(from) || this.#expanded.has(from)
+      ? 'directory'
+      : 'file'
+    const nextEntry: WorkspaceDirectoryEntry = movedEntry === undefined
+      ? { name: toName, type: fallbackType }
+      : { ...movedEntry, name: toName }
+    if (fromDir === toDir) {
+      if (srcNode?.status === 'ready') {
+        const entries = srcNode.entries
+          .filter(entry => entry.name !== toName || entry.name === fromName)
+          .map(entry => entry.name === fromName ? nextEntry : entry)
+        this.#children.set(fromDir, { ...srcNode, entries })
+      }
+      return
+    }
+    if (srcNode?.status === 'ready') {
+      this.#children.set(fromDir, {
+        ...srcNode,
+        entries: srcNode.entries.filter(entry => entry.name !== fromName),
+      })
+    }
+    const dstNode = this.#children.get(toDir)
+    if (dstNode?.status === 'ready' && !dstNode.entries.some(entry => entry.name === toName)) {
+      this.#children.set(toDir, { ...dstNode, entries: [...dstNode.entries, nextEntry] })
+    }
   }
 
   /** 删掉的项：连同下面的展开状态、子项与选择一起忘掉。 */

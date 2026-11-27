@@ -41,6 +41,7 @@ export class ReviewController {
   #model: Monaco.editor.ITextModel | undefined
   #lines: readonly string[] = []
   #blocks: readonly Block[] = []
+  #pendingJumpKey: string | undefined
   #writing = false
   #saving: Promise<void> = Promise.resolve()
 
@@ -73,6 +74,10 @@ export class ReviewController {
       this.#key = model === undefined ? undefined : this.#keyOf(model)
       content = model?.onDidChangeContent(() => { this.#onContent() })
       this.#refresh()
+      if (this.#pendingJumpKey !== undefined && this.#key === this.#pendingJumpKey) {
+        this.#pendingJumpKey = undefined
+        this.#jumpFirst()
+      }
     }
     const { EditorOption } = api.editor
     const disposables: Monaco.IDisposable[] = [
@@ -120,6 +125,27 @@ export class ReviewController {
     return target === undefined ? Promise.resolve() : this.#write(target.base)
   }
 
+  /** 跳到第一处改动（从待审文件列表点进文件时调用；若 model 尚未切入则等切入后立即跳）。 */
+  goFirst(key?: string): void {
+    if (key !== undefined && (this.#editor === undefined || this.#key !== key)) {
+      this.#pendingJumpKey = key
+      return
+    }
+    this.#pendingJumpKey = undefined
+    this.#jumpFirst()
+  }
+
+  #jumpFirst(): void {
+    const editor = this.#editor
+    const model = this.#model
+    const first = this.#blocks[0]
+    if (editor === undefined || model === undefined || first === undefined) return
+    const target = anchorOf(first, model.getLineCount()).lineNumber
+    editor.setPosition({ lineNumber: target, column: 1 })
+    editor.revealLineInCenter(target)
+    editor.focus()
+  }
+
   /** 跳到光标后（`step` 1）或光标前（-1）的一处改动，到头了绕回。 */
   go(step: 1 | -1): void {
     const editor = this.#editor
@@ -151,8 +177,9 @@ export class ReviewController {
   }
 
   #setBase(target: { readonly sessionId: string; readonly path: string }, base: readonly string[]): void {
-    if (sameLines(base, this.#model?.getLinesContent() ?? [])) this.#deps.pending.drop(target.sessionId, target.path)
-    else this.#deps.pending.set(target.sessionId, target.path, base)
+    const current = this.#model?.getLinesContent() ?? []
+    if (sameLines(base, current)) this.#deps.pending.drop(target.sessionId, target.path)
+    else this.#deps.pending.set(target.sessionId, target.path, base, current)
   }
 
   #refresh(): void {
@@ -170,6 +197,7 @@ export class ReviewController {
       this.#deps.pending.drop(target.sessionId, target.path)
       return
     }
+    this.#deps.pending.syncCurrent(target.sessionId, target.path, lines, this.#deps.documents.state(target.key)?.version)
     this.#lines = lines
     this.#blocks = blocks
     this.#view?.show(blocks)
@@ -188,11 +216,14 @@ export class ReviewController {
     this.#setBase(target, absorbEdit(target.base, this.#lines, model.getLinesContent()))
   }
 
-  /** 把正文换成 `lines`（一步可撤销），再带版本保存；版本冲突时重读磁盘、重算块并提示。 */
-  #write(lines: readonly string[]): Promise<void> {
-    const target = this.#target()
-    const model = this.#model
-    if (target === undefined || model === undefined) return Promise.resolve()
+  /** 把已打开 model 的正文换成 `lines`（一步可撤销），再带版本保存；版本冲突时重读磁盘、重算块并提示。 */
+  writeModel(
+    key: string,
+    sessionId: string,
+    path: string,
+    model: Monaco.editor.ITextModel,
+    lines: readonly string[],
+  ): Promise<void> {
     this.#writing = true
     try {
       model.pushStackElement()
@@ -201,7 +232,9 @@ export class ReviewController {
     } finally {
       this.#writing = false
     }
-    const { key, sessionId, path } = target
+    if (sameLines(this.#deps.pending.base(sessionId, path) ?? [], model.getLinesContent())) {
+      this.#deps.pending.drop(sessionId, path)
+    }
     const { documents, t } = this.#deps
     this.#saving = this.#saving.then(async () => {
       if (await this.#deps.save(key) !== undefined) return
@@ -211,6 +244,14 @@ export class ReviewController {
       documents.update(key, { message: t('review.conflict') })
     }).catch(() => undefined)
     return this.#saving
+  }
+
+  /** 把正文换成 `lines`（一步可撤销），再带版本保存；版本冲突时重读磁盘、重算块并提示。 */
+  #write(lines: readonly string[]): Promise<void> {
+    const target = this.#target()
+    const model = this.#model
+    if (target === undefined || model === undefined) return Promise.resolve()
+    return this.writeModel(target.key, target.sessionId, target.path, model, lines)
   }
 
   #publish(snapshot: ReviewSnapshot): void {

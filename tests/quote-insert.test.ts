@@ -28,24 +28,25 @@ function fakeActions(accept: boolean, log: string[]): InputActionsLike {
   }
 }
 
-test('主路径：在输入框光标处插入引用标签，然后把焦点还给输入框', () => {
+test('主路径：先聚焦再在光标处插引用标签，光标落在标签后面', () => {
   const log: string[] = []
   const outcome = addToChat(ref, { input: fakeInput(true, log), actions: fakeActions(true, log), referenceSource: true, header })
   assert.equal(outcome, 'reference')
-  assert.deepEqual(log, [`ref ${QUOTE_SOURCE} a.md:2-3 a.md:2-3 file 1-1@7`, 'focus'])
+  assert.deepEqual(log, ['focus', `ref ${QUOTE_SOURCE} a.md:2-3 a.md:2-3 file 1-1@7`])
 })
 
-test('输入框忙或锁定：不插、不抢焦点，报 busy', () => {
+test('输入框忙或锁定：不插、报 busy；已为插入聚焦过', () => {
   const log: string[] = []
   assert.equal(addToChat(ref, { input: fakeInput(false, log), actions: fakeActions(true, log), referenceSource: true, header }), 'busy')
-  assert.equal(log.length, 1)
+  assert.deepEqual(log, ['focus', `ref ${QUOTE_SOURCE} a.md:2-3 a.md:2-3 file 1-1@7`])
 })
 
 test('没有光标快照时插在草稿末尾：标签在检测坐标里只占 1 个字符', () => {
   assert.deepEqual(spanAtEnd({ draft: 'x a.md:2-3 y', draftRev: 9, occurrences: [{ length: 8 }] }), { start: 5, end: 5, draftRev: 9 })
   const log: string[] = []
   assert.equal(addToChat(ref, { input: fakeInput(true, log), actions: undefined, referenceSource: true, header }), 'reference')
-  assert.match(log[0] ?? '', / 2-2@4$/u)
+  assert.equal(log[0], 'focus')
+  assert.match(log[1] ?? '', / 2-2@4$/u)
 })
 
 test('退路一：引用源没注册时插引用块，首行带来源与行号', () => {

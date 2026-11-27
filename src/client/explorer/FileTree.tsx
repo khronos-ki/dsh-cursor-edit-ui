@@ -7,6 +7,8 @@ import { EntryIcon, RefreshIcon } from './icons.tsx'
 import type { ClickModifiers } from './selection.ts'
 import { scrollRowIntoScroller } from './scroll-row.ts'
 import { showEmptyCreateActions, type TreeModel, type TreeRow } from './tree.ts'
+import { installComposerPathDrop } from './composer-drop.ts'
+import { dragItemsFor, serializePathsDrag, PATHS_DRAG_TYPE, type PathsDragItem } from './paths-drag.ts'
 import { keyFolder, parentKey, relativeKey, workspaceLabel } from './tree-paths.ts'
 
 export interface FileTreeDeps {
@@ -15,6 +17,8 @@ export interface FileTreeDeps {
   readonly t: Translate
   /** 打开 dsh 的右键菜单；dsh 没有菜单服务时什么也不做。 */
   readonly openMenu: (target: MenuTarget, point: { readonly x: number; readonly y: number }) => void
+  /** 拖到对话输入卡片：插入 dsh 原生 `@路径` 标签。 */
+  readonly addFilesToChat: (sessionId: string, items: readonly PathsDragItem[]) => void
 }
 
 export interface FileTreeProps {
@@ -23,7 +27,6 @@ export interface FileTreeProps {
   readonly root: string | undefined
 }
 
-const DRAG_TYPE = 'application/x-dsh-cursor-edit-ui-paths'
 const NOTICE_MS = 5000
 /** 右键菜单关闭时会把焦点还给行按钮；刚出现的输入框这段时间里失焦不算放弃。 */
 const BLUR_GRACE_MS = 300
@@ -136,6 +139,11 @@ export function createFileTree(deps: FileTreeDeps): (props: FileTreeProps) => Re
       controller.bind(sessionId, root)
       return () => { controller.unbind() }
     }, [sessionId, root])
+
+    useEffect(() => {
+      if (sessionId === undefined) return undefined
+      return installComposerPathDrop(document, (items) => { deps.addFilesToChat(sessionId, items) })
+    }, [sessionId])
 
     const notice = view.notice
     useEffect(() => {
@@ -250,8 +258,9 @@ export function createFileTree(deps: FileTreeDeps): (props: FileTreeProps) => Re
           onContextMenu={(event) => { openMenu(event, row) }}
           onDragStart={(event) => {
             const keys = controller.startDrag(row.path)
-            event.dataTransfer.setData(DRAG_TYPE, JSON.stringify(keys))
-            event.dataTransfer.effectAllowed = 'move'
+            const types = new Map(tree.rows().map(entry => [entry.path, entry.type]))
+            event.dataTransfer.setData(PATHS_DRAG_TYPE, serializePathsDrag(dragItemsFor(keys, types)))
+            event.dataTransfer.effectAllowed = 'copyMove'
           }}
           onDragOver={(event) => { dragOver(event, dir) }}
           onDrop={(event) => { drop(event, dir) }}

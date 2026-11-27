@@ -142,6 +142,131 @@ const STYLES = `
   cursor: pointer;
 }
 .cui-review-button:hover { background: var(--dsw-alias-bg-layer-2); }
+.cui-review-dock-wrap {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 calc(var(--dsh-composer-side-clearance, 16px) + var(--dsh-composer-dock-inset, 8px));
+  margin: 0 auto calc(0px - var(--dsh-composer-stack-gap, 6px) - 2px);
+  display: flex;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+.cui-review-dock {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--dsh-composer-card-max-width, 100%) - 2 * var(--dsh-composer-dock-inset, 8px));
+  border-radius: var(--dsw-radius-lg, 10px) var(--dsw-radius-lg, 10px) 0 0;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-bottom: none;
+  background: var(--dsw-alias-bg-layer-1, var(--dsw-specific-menu));
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+}
+.cui-review-dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  padding: 3px 10px;
+}
+.cui-review-dock[data-expanded="true"] .cui-review-dock-head {
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+}
+.cui-review-dock-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  border: none;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font: inherit;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+.cui-review-dock-toggle:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.cui-review-dock-chevron {
+  width: 12px;
+  text-align: center;
+  color: var(--dsw-alias-label-tertiary);
+}
+.cui-review-dock-title {
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+.cui-review-dock-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.cui-review-stat-add { color: #4d6b53; }
+.cui-review-stat-del { color: #8c4f4b; }
+.cui-review-dock-bulk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.cui-review-dock-list {
+  max-height: 140px;
+  overflow-y: auto;
+  padding: 2px 4px;
+}
+.cui-review-dock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+.cui-review-dock-row:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.cui-review-dock-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  padding: 2px 0;
+  font: inherit;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+.cui-review-dock-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cui-review-dock-dir {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--dsw-alias-label-tertiary);
+}
+.cui-review-dock-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.cui-review-dock-btn {
+  padding: 1px 6px;
+}
 /* 插件页简介含换行：dsh 详情 <p>、卡片 span、组件行 span 默认折叠空白，只改本插件。 */
 [data-plugin-detail="dsh-cursor-edit-ui"] p,
 [data-plugin-detail="dsh-cursor-edit-ui"] [data-plugin-row] span,

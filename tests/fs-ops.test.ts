@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -142,4 +142,18 @@ test('失败的 details 是对象：dsh 客户端拒收 undefined', async () => 
 test('没有这个会话返回 bad-request', async () => {
   const cwd = workspace()
   assert.equal(await codeOf(runFsOp(services(cwd), { protocol: 1, sessionId: 'nope', op: 'create', path: 'a.md' }, NO_TEMP)), 'bad-request')
+})
+
+test('子目录监听句柄正在异步释放时，重命名父文件夹会短暂重试直至成功', async () => {
+  const cwd = workspace()
+  const inner = join(cwd, 'vol', 'inner')
+  mkdirSync(inner, { recursive: true })
+  const watcher = watch(inner)
+  setTimeout(() => { watcher.close() }, 30)
+  try {
+    await op(cwd, { op: 'rename', path: 'vol', to: '1.vol' })
+    assert.ok(existsSync(join(cwd, '1.vol', 'inner')))
+  } finally {
+    watcher.close()
+  }
 })
