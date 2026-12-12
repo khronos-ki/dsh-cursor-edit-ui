@@ -32,6 +32,7 @@ import {
   waitUntilGone,
 } from './shell/habits.ts'
 import { LayoutStore, whileCreator } from './shell/layout.ts'
+import { watchCurrentFile } from './shell/current-file.ts'
 import { CurrentSession } from './shell/current-session.ts'
 import { createModeBar } from './shell/ModeBar.tsx'
 import { FsFollow } from './shell/follow-fs.ts'
@@ -93,6 +94,14 @@ export function apply(ctx: Context): void {
   const guard = new CloseGuard({ save: key => autosave.flush(key), documents, tabs })
   const quote = new QuoteFeature({ platform, t, tabs, documents, layout, openFile })
   quote.register()
+  platform.effect(() => watchCurrentFile({
+    layout,
+    tabs,
+    session,
+    connection: platform.connection,
+    locale: () => platform.locale.getLocale().active,
+    logger: platform.logger,
+  }), 'dsh-cursor-edit-ui: current displayed file')
   const review = new ReviewFeature({
     platform,
     t,

@@ -1,5 +1,6 @@
 import * as nodePath from 'node:path'
 import { bindTypertRemote, Remote, RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+import { applyCurrentFile, CurrentFileStore } from '../current-file.ts'
 import type { FsTargetLike, HostServices } from '../host-types.ts'
 import { containedPath } from '../shared/paths.ts'
 import { runFsOp } from './fs-ops.ts'
@@ -54,9 +55,11 @@ function fail(code: Exclude<WriteFailureCode, 'stale-version'>, message: string)
 export class EditRemoteService {
   readonly typertRemote = bindTypertRemote(this, REMOTE_NAMESPACE)
   readonly #services: HostServices
+  readonly #currentFiles: CurrentFileStore
 
-  constructor(services: HostServices) {
+  constructor(services: HostServices, currentFiles: CurrentFileStore) {
     this.#services = services
+    this.#currentFiles = currentFiles
   }
 
   @Remote('write')
@@ -112,5 +115,10 @@ export class EditRemoteService {
   @Remote('reveal')
   async reveal(args: unknown): Promise<void> {
     await runReveal(this.#services, args)
+  }
+
+  @Remote('current')
+  async current(args: unknown): Promise<void> {
+    await applyCurrentFile(this.#services, this.#currentFiles, args)
   }
 }

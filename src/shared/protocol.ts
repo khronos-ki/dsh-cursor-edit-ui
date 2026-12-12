@@ -5,6 +5,7 @@ export const PROTOCOL = 1
 
 export const REMOTE_NAMESPACE = PLUGIN_NAME
 export const WRITE_ENDPOINT = `${REMOTE_NAMESPACE}/write`
+export const CURRENT_ENDPOINT = `${REMOTE_NAMESPACE}/current`
 
 /** Monaco `min/vs` 目录挂在这个前缀下，以 `/` 结尾。 */
 export const ASSET_PREFIX = `/${PLUGIN_NAME}/vs/`
@@ -101,6 +102,27 @@ export function parseRevealRequest(value: unknown): Parsed<RevealRequest> {
   if (!nonEmptyString(sessionId)) return { ok: false, message: 'sessionId must be a non-empty string' }
   if (!nonEmptyString(path)) return { ok: false, message: 'path must be a non-empty string' }
   return { ok: true, value: { protocol, sessionId, path } }
+}
+
+export interface CurrentRequest {
+  readonly protocol: typeof PROTOCOL
+  readonly sessionId: string
+  /** 相对工作目录；空串表示该目录不再显示文本文件。 */
+  readonly relative: string
+  /** 系统提示文案语言；清空时可为空。 */
+  readonly locale: string
+}
+
+export function parseCurrentRequest(value: unknown): Parsed<CurrentRequest> {
+  if (typeof value !== 'object' || value === null) return { ok: false, message: 'request must be an object' }
+  const { protocol, sessionId, relative, locale } = value as Record<string, unknown>
+  if (protocol !== PROTOCOL) {
+    return { ok: false, message: `protocol ${String(protocol)} is not supported (expected ${String(PROTOCOL)}); reload the page` }
+  }
+  if (!nonEmptyString(sessionId)) return { ok: false, message: 'sessionId must be a non-empty string' }
+  if (relative !== undefined && typeof relative !== 'string') return { ok: false, message: 'relative must be a string' }
+  if (locale !== undefined && typeof locale !== 'string') return { ok: false, message: 'locale must be a string' }
+  return { ok: true, value: { protocol, sessionId, relative: relative ?? '', locale: locale ?? '' } }
 }
 
 export function parseWriteRequest(value: unknown): Parsed<WriteRequest> {

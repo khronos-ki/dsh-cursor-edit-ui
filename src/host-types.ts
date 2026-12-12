@@ -33,7 +33,7 @@ export interface SandboxExecutionPolicyLike {
 }
 
 export interface SessionLike {
-  readonly header: { readonly cwd?: string }
+  readonly header: { readonly id?: string; readonly cwd?: string }
 }
 
 export interface HostFsLike {
@@ -90,6 +90,20 @@ export interface LoggerLike {
 /** 只用来声明「本插件自带设置页」：`auto: false` 让将来按 schema 自动出表单的客户端不再重复画一份。 */
 export interface SettingsServiceLike {
   configure(policy: { readonly auto: boolean }, fiber: unknown): () => void
+}
+
+export interface PromptAssemblyContext {
+  readonly agent?: { readonly session?: SessionLike }
+  readonly scope?: { readonly session?: SessionLike }
+}
+
+export interface SystemPromptLike {
+  section(definition: {
+    readonly name: string
+    readonly order: number
+    readonly interpolate?: boolean
+    readonly text: string | ((context: PromptAssemblyContext) => string)
+  }): () => void
 }
 
 export interface HostServices {
