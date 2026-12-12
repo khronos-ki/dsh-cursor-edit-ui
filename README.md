@@ -1,6 +1,6 @@
 # dsh-cursor-edit-ui
 
-DeepSeek Harness 插件：在 dsh 里用接近 Cursor 的方式写文件。
+DeepSeek Harness 插件：在 dsh 里用接近 Grok Build（原Cursor） 的方式写文件。
 
 1. 打开文件，选中一段引用进对话
 2. agent 改过的地方逐块或批量接受 / 拒绝
